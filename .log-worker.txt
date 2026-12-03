@@ -1,0 +1,21 @@
+
+> xhs-ai-studio@0.1.0 worker
+> tsx src/worker/index.ts
+
+worker started (concurrency=3)
+[job] done cmx6zihs90002uuy0a86depmi
+[job] failed cmx6zoust0006uuy0er8oy09f: 模型「doubao-seedream-5-5-261028」未开通：Your account 2130103488 has not activated the model doubao-seedream-5-5-261028. Please activate the model service in the Ark Console. Request id: 021796268170542b065852214903df2045e9d37be502e8b120937。请到火山方舟控制台「开通管理」页开通该模型后重试（账号需已开通对应模型服务）。
+[job] done cmx6zoust0006uuy0er8oy09f
+[job] failed cmx6zv7ca000auuy028b68kd1: 模型「doubao-seedream-5-0-pro-260628」未开通：Your account 2130103488 has not activated the model doubao-seedream-5-0-pro-260628. Please activate the model service in the Ark Console. Request id: 0217962684666823ab3a42991af4a1d080a7c73a4774677922741。请到火山方舟控制台「开通管理」页开通该模型后重试（账号需已开通对应模型服务）。
+[job] done cmx6zv7ca000auuy028b68kd1
+[job] failed cmx6zwbz6000euuy0t1oaul4j: 调用失败（HTTP 429）：Your account [2130103488] has reached the set usage limit for the [doubao-seedream-5-0-pro] model, and the model service has been paused. To continue using this model, please visit the Model Activation page to adjust or close the "Safe Experience Mode". Request id: 02179626851929268ca016bd48a0a81b20376d0abf3cdbb2c12f1
+[job] done cmx6zwbz6000euuy0t1oaul4j
+[job] failed cmx6zyvif000iuuy0zcdsjgzt: 模型「doubao-seedream-5-0-pro-260628」未开通：Your account 2130103488 has not activated the model doubao-seedream-5-0-pro-260628. Please activate the model service in the Ark Console. Request id: 02179626863793850635dc4811247e906d8fc1d39dd444b477311。请到火山方舟控制台「开通管理」页开通该模型后重试（账号需已开通对应模型服务）。
+[job] done cmx6zyvif000iuuy0zcdsjgzt
+[job] done cmx7018uf000muuy0owdhr5yt
+[job] done cmx70cf9c000ouuy0pj2y7g5o
+[job] done cmx70ucfw000quuy0pvz7a0nz
+[job] done cmx74l5ug000uuuy0zjil075e
+[job] done cmx74lbid000wuuy0l4h0xkoc
+[job] done cmx74l5ug000tuuy08mpdh9d9
+[job] done cmx74lm4s000yuuy06jijt5b3

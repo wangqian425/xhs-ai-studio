@@ -1,0 +1,26 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: xhs-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: xhs
+      POSTGRES_PASSWORD: xhs
+      POSTGRES_DB: xhsstudio
+    ports:
+      - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    container_name: xhs-redis
+    restart: unless-stopped
+    ports:
+      - '6380:6379'
+    volumes:
+      - redisdata:/data
+
+volumes:
+  pgdata:
+  redisdata:

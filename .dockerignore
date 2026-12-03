@@ -1,0 +1,12 @@
+node_modules
+.next
+.data
+.git
+.gitignore
+.env
+.env.local
+*.log
+tsconfig.tsbuildinfo
+next-env.d.ts
+docs
+README.md

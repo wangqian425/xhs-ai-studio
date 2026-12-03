@@ -1,0 +1,121 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// 模板：提示词 + 负面词 + 该模板绑定的参考图（风格/背景参考）
+model Template {
+  id             String   @id @default(cuid())
+  name           String
+  prompt         String   @default("")
+  negativePrompt String   @default("")
+  isSystem       Boolean  @default(false)
+  /// 是否为默认模板：工作台新建任务时自动选中
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  refAssets Asset[] @relation("TemplateRefs")
+  jobs      Job[]   @relation("TemplateJobs")
+}
+
+/// 生图供应商
+model Provider {
+  id         String   @id @default(cuid())
+  name       String
+  kind       String   @default("custom") // builtin | custom
+  protocol   String   @default("openai-image")
+  baseUrl    String   @default("")
+  apiKeyEnc  String   @default("")
+  model      String   @default("")
+  /// { multiImage, maxImages, aspectRatios[], supportsEdit }
+  capabilities Json   @default("{}")
+  requestTemplate  Json  @default("{}")
+  responseJsonPath String @default("data.0.url")
+  enabled    Boolean  @default(true)
+  /// 是否为默认供应商：工作台新建任务时自动选中
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  jobs Job[]
+}
+
+/// 素材：参考图（上传）或生成结果
+model Asset {
+  id        String   @id @default(cuid())
+  url       String
+  thumbUrl  String   @default("")
+  width     Int      @default(0)
+  height    Int      @default(0)
+  hash      String   @default("")
+  /// ref = 模板参考图；product = 生成时上传的产品图；output = 生成的成片
+  role      String   @default("ref")
+  jobId     String?
+  /// 绑定到某个模板（仅 role=ref 使用）
+  templateId String?
+  sourceName String  @default("")
+  createdAt DateTime @default(now())
+
+  job      Job?      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  template Template? @relation("TemplateRefs", fields: [templateId], references: [id], onDelete: Cascade)
+}
+
+/// 一次生成任务
+model Job {
+  id         String   @id @default(cuid())
+  name       String   @default("")
+  templateId String?
+  /// 模板名快照：模板被删除后，历史记录仍能看出当时用的哪个模板
+  templateName String @default("")
+  providerId String?
+  prompt     String   @default("")
+  negative   String   @default("")
+  count      Int      @default(1)
+  status     String   @default("running") // running | succeeded | failed
+  error      Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  provider    Provider?    @relation(fields: [providerId], references: [id])
+  template    Template?    @relation("TemplateJobs", fields: [templateId], references: [id])
+  assets      Asset[]
+  note        Note?
+  generations Generation[]
+}
+
+/// 生成结果里的笔记
+model Note {
+  id        String   @id @default(cuid())
+  jobId     String   @unique
+  title     String   @default("")
+  body      String   @default("")
+  tags      String[] @default([])
+  /// Asset id 列表
+  images    Json     @default("[]")
+  status    String   @default("draft")
+  revisions Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  job Job? @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+/// 每次模型调用的原始记录（溯源）
+model Generation {
+  id          String   @id @default(cuid())
+  jobId       String
+  providerId  String?
+  model       String   @default("")
+  requestJson Json     @default("{}")
+  responseJson Json    @default("{}")
+  cost        Float    @default(0)
+  durationMs  Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  job Job? @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}

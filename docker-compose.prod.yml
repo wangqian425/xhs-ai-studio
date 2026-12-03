@@ -1,0 +1,116 @@
+# ---------------------------------------------------------------------------
+# 生产部署：docker compose -f docker-compose.prod.yml up -d --build
+#   web    : Next.js 应用（端口 3000）
+#   worker : BullMQ 消费者（与 web 同一镜像，不同启动命令）
+#   pg / redis : 数据库与队列
+# 首次部署后需执行一次数据库初始化：
+#   docker compose -f docker-compose.prod.yml run --rm migrate
+# ---------------------------------------------------------------------------
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: xhs-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-xhs}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-xhs}
+      POSTGRES_DB: ${POSTGRES_DB:-xhsstudio}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-xhs} -d ${POSTGRES_DB:-xhsstudio}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: xhs-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # 一次性任务：建表 + 灌种子数据
+  migrate:
+    build:
+      context: .
+      target: worker
+    container_name: xhs-migrate
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-xhs}:${POSTGRES_PASSWORD:-xhs}@postgres:5432/${POSTGRES_DB:-xhsstudio}?schema=public
+      REDIS_URL: redis://redis:6379
+    command: sh -c "npx prisma db push --accept-data-loss && npx prisma db seed"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      target: runner
+    container_name: xhs-web
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-xhs}:${POSTGRES_PASSWORD:-xhs}@postgres:5432/${POSTGRES_DB:-xhsstudio}?schema=public
+      REDIS_URL: redis://redis:6379
+      NEXT_PUBLIC_BASE_URL: ${NEXT_PUBLIC_BASE_URL:-http://localhost:3000}
+      LOCAL_STORAGE_DIR: /app/.data/uploads
+    volumes:
+      - uploads:/app/.data/uploads
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/jobs"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    build:
+      context: .
+      target: worker
+    container_name: xhs-worker
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-xhs}:${POSTGRES_PASSWORD:-xhs}@postgres:5432/${POSTGRES_DB:-xhsstudio}?schema=public
+      REDIS_URL: redis://redis:6379
+      LOCAL_STORAGE_DIR: /app/.data/uploads
+    volumes:
+      - uploads:/app/.data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
