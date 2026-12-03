@@ -1,7 +1,6 @@
 'use client';
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Space, Table, Tag } from "antd";
 import { CheckOutlined, DeleteOutlined, StarOutlined } from "@ant-design/icons";
@@ -21,18 +20,19 @@ export type TemplateRow = {
 
 export default function TemplateTable({
   templates,
+  onChanged,
 }: {
   templates: TemplateRow[];
+  /** 增删改后通知父组件重新拉取列表（页面已是客户端渲染，router.refresh() 不再适用） */
+  onChanged?: () => void;
 }) {
-  const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   async function setDefault(row: TemplateRow) {
     setBusyId(row.id);
     try {
       await apiPatch(`/api/templates/${row.id}`, { isDefault: !row.isDefault });
-      // 列表是服务端渲染的，改完要刷新才能拿到新的默认标记
-      router.refresh();
+      onChanged?.();
     } catch {
       // 失败提示由 client 层统一弹出
     } finally {
@@ -61,7 +61,7 @@ export default function TemplateTable({
     setBusyId(row.id);
     try {
       await apiDelete(`/api/templates/${row.id}`);
-      router.refresh();
+      onChanged?.();
     } catch {
       // 失败提示由 client 层统一弹出
     } finally {

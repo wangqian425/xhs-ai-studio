@@ -4,9 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Button, Card, Col, Descriptions, Empty, Image, Row, Space, Spin, Tag } from 'antd';
-import { ArrowLeftOutlined, CopyOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CopyOutlined, DownloadOutlined } from '@ant-design/icons';
 import { apiGet, apiPost } from '@/lib/client';
 import { copyWithToast } from '@/lib/feedback';
+import { downloadAssetsAsZip, toAbsoluteUrl } from '@/lib/imageActions';
+import { usePolling } from '@/lib/usePolling';
+import AssetImage from '@/components/AssetImage';
 import NoteEditor, { formatNote, type NoteData } from '@/components/NoteEditor';
 
 type Asset = {
@@ -60,9 +63,10 @@ export default function RecordDetailPage() {
 
   useEffect(() => {
     load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
   }, [load]);
+
+  // 只有这条记录还在「生成中」时才继续轮询，完成后自动停下。
+  usePolling(load, { active: job?.status === 'running', intervalMs: 5000 });
 
   async function retry() {
     await apiPost(`/api/jobs/${params.id}/retry`);
@@ -74,6 +78,22 @@ export default function RecordDetailPage() {
     await copyWithToast(
       formatNote({ title: job.note.title, body: job.note.body, tags: job.note.tags }),
       '全文',
+    );
+  }
+
+  const outputs = job?.assets.filter((a) => a.role === 'output') ?? [];
+  const products = job?.assets.filter((a) => a.role === 'product') ?? [];
+
+  /** 打包下载成片 + 文案 */
+  async function downloadZip() {
+    if (!job) return;
+    const note = job.note
+      ? formatNote({ title: job.note.title, body: job.note.body, tags: job.note.tags })
+      : '';
+    await downloadAssetsAsZip(
+      outputs,
+      `${job.name || '生成结果'}.zip`,
+      note ? { filename: '笔记文案.txt', content: note } : undefined,
     );
   }
 
@@ -98,9 +118,6 @@ export default function RecordDetailPage() {
     );
   }
 
-  const outputs = job.assets.filter((a) => a.role === 'output');
-  const products = job.assets.filter((a) => a.role === 'product');
-
   return (
     <div className="page">
       <Space style={{ marginBottom: 16 }}>
@@ -121,18 +138,25 @@ export default function RecordDetailPage() {
             size="small"
             title={`成片（${outputs.length} 张）`}
             extra={
-              job.note && (
-                <Button
-                  size="small"
-                  icon={<CopyOutlined />}
-                  onClick={async () => {
-                    const urls = outputs.map((a) => a.url).join('\n');
-                    await copyWithToast(urls, '图片链接');
-                  }}
-                >
-                  复制图片链接
-                </Button>
-              )
+              <Space>
+                {job.note && (
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined />}
+                    onClick={async () => {
+                      const urls = outputs.map((a) => toAbsoluteUrl(a.url)).join('\n');
+                      await copyWithToast(urls, '图片链接');
+                    }}
+                  >
+                    复制图片链接
+                  </Button>
+                )}
+                {outputs.length > 0 && (
+                  <Button size="small" icon={<DownloadOutlined />} onClick={downloadZip}>
+                    下载全部（ZIP）
+                  </Button>
+                )}
+              </Space>
             }
           >
             {outputs.length === 0 ? (
@@ -141,13 +165,7 @@ export default function RecordDetailPage() {
               <Image.PreviewGroup>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   {outputs.map((a) => (
-                    <Image
-                      key={a.id}
-                      src={a.url}
-                      alt={a.sourceName}
-                      width={150}
-                      style={{ borderRadius: 8, objectFit: 'cover' }}
-                    />
+                    <AssetImage key={a.id} asset={a} size={150} />
                   ))}
                 </div>
               </Image.PreviewGroup>
@@ -156,17 +174,13 @@ export default function RecordDetailPage() {
 
           {products.length > 0 && (
             <Card size="small" title={`本次使用的产品图（${products.length} 张）`} style={{ marginTop: 16 }}>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                {products.map((a) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    key={a.id}
-                    src={a.thumbUrl || a.url}
-                    alt={a.sourceName}
-                    style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 6 }}
-                  />
-                ))}
-              </div>
+              <Image.PreviewGroup>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {products.map((a) => (
+                    <AssetImage key={a.id} asset={a} size={96} />
+                  ))}
+                </div>
+              </Image.PreviewGroup>
             </Card>
           )}
 

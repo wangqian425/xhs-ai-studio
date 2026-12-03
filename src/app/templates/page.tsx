@@ -1,26 +1,52 @@
+'use client';
+
 import Link from "next/link";
-import { prisma } from "@/lib/db";
-import { Button } from "antd";
+import { useCallback, useEffect, useState } from "react";
+import { Button, Spin } from "antd";
+import { apiGet } from "@/lib/client";
 import TemplateTable, { type TemplateRow } from "@/components/TemplateTable";
 
-export const dynamic = "force-dynamic";
+/** GET /api/templates 返回的原始模板行（含 refAssets 数组） */
+type TemplateDto = {
+  id: string;
+  name: string;
+  prompt: string;
+  negativePrompt: string;
+  isSystem: boolean;
+  isDefault: boolean;
+  updatedAt: string;
+  refAssets?: unknown[];
+};
 
-export default async function TemplatesPage() {
-  const rows = await prisma.template.findMany({
-    orderBy: [{ isDefault: "desc" }, { isSystem: "desc" }, { createdAt: "asc" }],
-    include: { _count: { select: { refAssets: true } } },
-  });
+export default function TemplatesPage() {
+  const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const templates: TemplateRow[] = rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    prompt: r.prompt,
-    negativePrompt: r.negativePrompt,
-    isSystem: r.isSystem,
-    isDefault: r.isDefault,
-    updatedAt: r.updatedAt.toISOString(),
-    refCount: r._count.refAssets,
-  }));
+  const load = useCallback(async () => {
+    try {
+      const rows = await apiGet<TemplateDto[]>("/api/templates");
+      setTemplates(
+        rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          prompt: r.prompt,
+          negativePrompt: r.negativePrompt,
+          isSystem: r.isSystem,
+          isDefault: r.isDefault,
+          updatedAt: r.updatedAt,
+          refCount: r.refAssets?.length ?? 0,
+        })),
+      );
+    } catch {
+      // 失败提示由 client 层统一弹出
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   return (
     <div className="page">
@@ -45,7 +71,13 @@ export default async function TemplatesPage() {
           </Link>
         </div>
 
-        <TemplateTable templates={templates} />
+        {loading ? (
+          <div style={{ textAlign: "center", padding: 40 }}>
+            <Spin />
+          </div>
+        ) : (
+          <TemplateTable templates={templates} onChanged={load} />
+        )}
       </div>
     </div>
   );

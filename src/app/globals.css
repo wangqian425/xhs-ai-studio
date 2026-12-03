@@ -64,3 +64,96 @@ body {
   max-height: 320px;
   overflow: auto;
 }
+
+/* ---------- 上传拖拽区 ---------- */
+.upload-dropzone {
+  position: relative;
+  border: 2px dashed #d9d9d9;
+  border-radius: 10px;
+  background: #fafafa;
+  padding: 22px 16px;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+  outline: none;
+}
+
+.upload-dropzone:hover,
+.upload-dropzone:focus-visible {
+  border-color: #ff2e4d;
+  background: #fff5f6;
+}
+
+.upload-dropzone.dragging {
+  border-color: #ff2e4d;
+  background: #fff0f2;
+}
+
+.upload-dropzone-icon {
+  font-size: 34px;
+  color: #ff2e4d;
+  margin-bottom: 6px;
+}
+
+.upload-dropzone-title {
+  font-size: 14px;
+  color: #262626;
+  margin-bottom: 4px;
+}
+
+.upload-dropzone-hint {
+  font-size: 12px;
+  color: #8c8c8c;
+}
+
+.upload-dropzone-busy {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #ff2e4d;
+}
+
+/* antd 的 reset 会覆盖 hidden 属性，这里显式藏掉原生 file input */
+.upload-dropzone input[type='file'] {
+  display: none;
+}
+
+/* ---------- 缩略图与悬浮操作条 ---------- */
+.asset-thumb {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  line-height: 0;
+}
+
+.asset-thumb-actions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0;
+  background: rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+  line-height: 1;
+}
+
+.asset-thumb:hover .asset-thumb-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.asset-thumb-actions .ant-btn {
+  color: #fff;
+}
+
+.asset-thumb-actions .ant-btn:hover {
+  color: #ff2e4d;
+  background: rgba(255, 255, 255, 0.15);
+}

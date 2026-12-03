@@ -8,6 +8,7 @@ import {
   Col,
   Empty,
   Form,
+  Image,
   Input,
   InputNumber,
   Row,
@@ -16,10 +17,13 @@ import {
   Spin,
   Tag,
 } from 'antd';
-import { CopyOutlined } from '@ant-design/icons';
+import { CopyOutlined, DownloadOutlined } from '@ant-design/icons';
 import { apiGet, apiPost } from '@/lib/client';
 import { copyWithToast } from '@/lib/feedback';
+import { downloadAssetsAsZip } from '@/lib/imageActions';
+import { hasRunningJob, usePolling } from '@/lib/usePolling';
 import ImageUploader, { type UploadedAsset } from '@/components/ImageUploader';
+import AssetImage from '@/components/AssetImage';
 import NoteEditor, { formatNote, type NoteData } from '@/components/NoteEditor';
 
 type Provider = {
@@ -104,9 +108,11 @@ export default function WorkbenchPage() {
 
   useEffect(() => {
     load();
-    const timer = setInterval(load, 4000);
-    return () => clearInterval(timer);
   }, [load]);
+
+  // 只有存在「生成中」的任务时才继续轮询；
+  // 没有待办任务时页面完全安静，标签页切到后台也会自动暂停。
+  usePolling(load, { active: hasRunningJob(current ? [current] : []), intervalMs: 4000 });
 
   // 供应商与模板都是异步加载的，initialValues 只在挂载时生效，
   // 所以这里在数据到位后显式回填一次默认值。
@@ -170,6 +176,23 @@ export default function WorkbenchPage() {
   }
 
   const outputs = (current?.assets ?? []).filter((a) => a.role === 'output');
+
+  /** 打包下载成片 + 文案 */
+  async function downloadZip() {
+    if (!current) return;
+    const note = current.note
+      ? formatNote({
+          title: current.note.title,
+          body: current.note.body,
+          tags: current.note.tags,
+        })
+      : '';
+    await downloadAssetsAsZip(
+      outputs,
+      `${current.name || '生成结果'}.zip`,
+      note ? { filename: '笔记文案.txt', content: note } : undefined,
+    );
+  }
 
   const providerOptions = providers.map((p) => ({
     value: p.id,
@@ -273,6 +296,11 @@ export default function WorkbenchPage() {
                         一键复制全文
                       </Button>
                     )}
+                    {outputs.length > 0 && (
+                      <Button size="small" icon={<DownloadOutlined />} onClick={downloadZip}>
+                        打包下载
+                      </Button>
+                    )}
                     <Link href={`/records/${current.id}`}>
                       <Button size="small">查看详情</Button>
                     </Link>
@@ -291,18 +319,13 @@ export default function WorkbenchPage() {
                 {outputs.length === 0 ? (
                   <Empty description={current.status === 'running' ? '生成中，请稍候…' : '还没有成片'} />
                 ) : (
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    {outputs.map((a) => (
-                      <a key={a.id} href={a.url} target="_blank" rel="noreferrer">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={a.thumbUrl || a.url}
-                          alt={a.sourceName}
-                          style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 6 }}
-                        />
-                      </a>
-                    ))}
-                  </div>
+                  <Image.PreviewGroup>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      {outputs.map((a) => (
+                        <AssetImage key={a.id} asset={a} size={96} />
+                      ))}
+                    </div>
+                  </Image.PreviewGroup>
                 )}
               </Card>
 

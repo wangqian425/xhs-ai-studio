@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { Button, Upload } from 'antd';
-import { UploadOutlined } from '@ant-design/icons';
+import { useEffect, useRef, useState } from 'react';
+import { Image } from 'antd';
+import { InboxOutlined } from '@ant-design/icons';
 import { uploadFiles } from '@/lib/client';
 import { toastSuccess, toastWarning } from '@/lib/feedback';
+import AssetImage from '@/components/AssetImage';
 
 export type UploadedAsset = {
   id: string;
@@ -29,6 +30,10 @@ type Props = {
   max?: number;
 };
 
+/** 与服务端 src/app/api/uploads/route.ts 保持一致 */
+const ACCEPT = 'image/png,image/jpeg,image/webp';
+const MAX_BYTES = 20 * 1024 * 1024;
+
 export default function ImageUploader({
   value,
   onChange,
@@ -39,15 +44,43 @@ export default function ImageUploader({
   max = 12,
 }: Props) {
   const [busy, setBusy] = useState(false);
-  const fileRef = useRef<any>(null);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  // 拖拽过程中会连续触发 dragleave，用计数判断是否真的离开了区域
+  const dragDepth = useRef(0);
 
-  async function handleFiles(files: File[]) {
+  /** 客户端校验：类型、大小、数量 */
+  function validate(files: File[]): File[] {
     const room = max - value.length;
     if (room <= 0) {
-      toastWarning(`最多上传 ${max} 张`);
-      return;
+      toastWarning(`最多上传 ${max} 张，已达到上限`);
+      return [];
     }
-    const picked = files.slice(0, room);
+    const badType = files.find((f) => !['image/png', 'image/jpeg', 'image/webp'].includes(f.type));
+    if (badType) {
+      toastWarning(`「${badType.name}」不是 PNG/JPG/WebP 格式，已跳过`);
+    }
+    const badSize = files.find((f) => f.size > MAX_BYTES);
+    if (badSize) {
+      toastWarning(`「${badSize.name}」超过 20MB，已跳过`);
+    }
+    const ok = files.filter(
+      (f) =>
+        ['image/png', 'image/jpeg', 'image/webp'].includes(f.type) &&
+        f.size <= MAX_BYTES,
+    );
+    if (ok.length > room) {
+      toastWarning(`本次最多还能上传 ${room} 张，多余的已忽略`);
+      return ok.slice(0, room);
+    }
+    return ok;
+  }
+
+  async function handleFiles(files: File[]) {
+    if (!files.length) return;
+    const picked = validate(files);
+    if (!picked.length) return;
+
     setBusy(true);
     try {
       const res = await uploadFiles(
@@ -57,7 +90,7 @@ export default function ImageUploader({
       );
       const assets = (res.assets ?? []) as UploadedAsset[];
       onChange([...value, ...assets]);
-      toastSuccess(`已上传 ${assets.length} 张`);
+      toastSuccess(`已上传 ${assets.length} 张图片`);
     } catch {
       // 失败提示由 client 层统一弹出
     } finally {
@@ -66,58 +99,128 @@ export default function ImageUploader({
     }
   }
 
+  function onDrop(e: React.DragEvent) {
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    const files = Array.from(e.dataTransfer.files ?? []);
+    void handleFiles(files);
+  }
+
+  // 支持直接粘贴剪贴板里的图片。
+  // 监听在 document 上，这样不用先点一下上传区；
+  // 但焦点在输入框里时不拦截，避免影响正常的文本粘贴。
+  useEffect(() => {
+    function onDocPaste(e: ClipboardEvent) {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (!files.length) return;
+      e.preventDefault();
+      void handleFiles(files);
+    }
+    document.addEventListener('paste', onDocPaste);
+    return () => document.removeEventListener('paste', onDocPaste);
+    // handleFiles 依赖最新的 value，这里用 ref 读取，避免每次渲染重新绑定
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [max, value.length, role, templateId]);
+
+  const remaining = max - value.length;
+
   return (
     <div>
       {label && <div style={{ marginBottom: 8 }}>{label}</div>}
-      <Upload
-        ref={fileRef}
-        multiple
-        accept="image/png,image/jpeg,image/webp"
-        beforeUpload={(file) => {
-          handleFiles([file]);
-          return false;
+
+      <div
+        className={`upload-dropzone${dragging ? ' dragging' : ''}`}
+        onClick={() => fileRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') fileRef.current?.click();
         }}
-        showUploadList={false}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          dragDepth.current += 1;
+          setDragging(true);
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          dragDepth.current -= 1;
+          if (dragDepth.current <= 0) {
+            dragDepth.current = 0;
+            setDragging(false);
+          }
+        }}
+        onDrop={onDrop}
+        role="button"
+        tabIndex={0}
+        aria-label="点击选择图片，或把图片拖到这里上传"
       >
-        <Button icon={<UploadOutlined />} loading={busy}>
-          上传图片
-        </Button>
-      </Upload>
+        <InboxOutlined className="upload-dropzone-icon" />
+        <div className="upload-dropzone-title">
+          {dragging ? '松开鼠标即可上传' : '点击选择图片，或把图片拖到这里'}
+        </div>
+        <div className="upload-dropzone-hint">
+          也可以直接粘贴剪贴板里的图片 · 支持 PNG / JPG / WebP，单张 20MB 以内
+          {remaining > 0 ? ` · 还能上传 ${remaining} 张` : ' · 已达数量上限'}
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            void handleFiles(files);
+          }}
+        />
+        {busy && <div className="upload-dropzone-busy">正在上传…</div>}
+      </div>
+
       {hint && (
         <div className="muted" style={{ marginTop: 6 }}>
           {hint}
         </div>
       )}
+
       {value.length > 0 && (
-        <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {value.map((a) => (
-            <span key={a.id} style={{ position: 'relative' }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={a.thumbUrl || a.url}
-                alt={a.sourceName}
-                style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 6 }}
-              />
-              <span
-                onClick={() => onChange(value.filter((x) => x.id !== a.id))}
-                title="移除"
-                style={{
-                  position: 'absolute',
-                  top: -6,
-                  right: -6,
-                  cursor: 'pointer',
-                  background: '#fff',
-                  borderRadius: '50%',
-                  padding: '0 5px',
-                  boxShadow: '0 0 4px rgba(0,0,0,.2)',
-                  lineHeight: 1.2,
-                }}
-              >
-                ×
-              </span>
-            </span>
-          ))}
-        </div>
+        <Image.PreviewGroup>
+          <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {value.map((a) => (
+              <div key={a.id} style={{ position: 'relative' }}>
+                <AssetImage asset={a} size={72} />
+                <span
+                  onClick={() => onChange(value.filter((x) => x.id !== a.id))}
+                  title="移除"
+                  style={{
+                    position: 'absolute',
+                    top: -6,
+                    right: -6,
+                    cursor: 'pointer',
+                    background: '#fff',
+                    borderRadius: '50%',
+                    padding: '0 5px',
+                    boxShadow: '0 0 4px rgba(0,0,0,.2)',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  ×
+                </span>
+              </div>
+            ))}
+          </div>
+        </Image.PreviewGroup>
       )}
     </div>
   );

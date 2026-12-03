@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Button, Card, Empty, Input, Select, Space, Spin, Table, Tag } from 'antd';
+import { Button, Card, Empty, Image, Input, Select, Space, Spin, Table, Tag } from 'antd';
 import { apiGet, apiPost } from '@/lib/client';
+import { hasRunningJob, usePolling } from '@/lib/usePolling';
+import AssetImage from '@/components/AssetImage';
 
 type Asset = {
   id: string;
@@ -57,9 +59,11 @@ export default function RecordsPage() {
 
   useEffect(() => {
     load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
   }, [load]);
+
+  // 只有列表里存在「生成中」的任务时才继续轮询；
+  // 全部完成（或失败）后页面就不再发请求了。
+  usePolling(load, { active: hasRunningJob(jobs), intervalMs: 5000 });
 
   async function retry(id: string) {
     await apiPost(`/api/jobs/${id}/retry`);
@@ -151,22 +155,17 @@ export default function RecordsPage() {
               {
                 title: '成片',
                 dataIndex: 'assets',
-                render: (assets: Asset[], row: Job) => (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {assets
-                      .filter((a) => a.role === 'output')
-                      .slice(0, 4)
-                      .map((a) => (
-                        <Link key={a.id} href={`/records/${row.id}`}>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={a.thumbUrl || a.url}
-                            alt={a.sourceName}
-                            style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 4 }}
-                          />
-                        </Link>
-                      ))}
-                  </div>
+                render: (assets: Asset[]) => (
+                  <Image.PreviewGroup>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {assets
+                        .filter((a) => a.role === 'output')
+                        .slice(0, 4)
+                        .map((a) => (
+                          <AssetImage key={a.id} asset={a} size={44} showActions={false} />
+                        ))}
+                    </div>
+                  </Image.PreviewGroup>
                 ),
               },
               {
