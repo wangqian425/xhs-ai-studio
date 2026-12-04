@@ -17,7 +17,11 @@ echo "==> [1/6] 拉取代码（分支：$BRANCH）"
 git pull origin "$BRANCH"
 
 echo "==> [2/6] 安装依赖"
-npm ci
+# 必须带 --include=dev：
+#   - prisma（CLI）在 devDependencies 里，下面第 3/4 步的 npx prisma 要用它
+#   - 服务器上如果设了 NODE_ENV=production，npm ci 会默认跳过 devDependencies，
+#     导致 npx prisma 去临时下载，或直接失败
+npm ci --include=dev
 
 echo "==> [3/6] 生成 Prisma 客户端"
 npx prisma generate

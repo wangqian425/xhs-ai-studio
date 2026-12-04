@@ -28,6 +28,7 @@
     "react-dom": "19.0.0",
     "server-only": "^0.0.1",
     "sharp": "^0.33.5",
+    "tsx": "^4.19.2",
     "xlsx": "^0.18.5",
     "zod": "^3.24.1"
   },
@@ -36,7 +37,6 @@
     "@types/react": "^19.0.7",
     "@types/react-dom": "^19.0.3",
     "prisma": "^6.2.1",
-    "tsx": "^4.19.2",
     "typescript": "^5.7.3"
   },
   "prisma": {

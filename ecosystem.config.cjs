@@ -32,8 +32,13 @@ module.exports = {
     },
     {
       name: 'xhs-worker',
-      script: 'src/worker/index.ts',
-      interpreter: 'tsx',
+      // 用 npm run worker 启动（和 Dockerfile 的 CMD ["npm", "run", "worker"] 一致）。
+      // 不要用 interpreter: 'tsx' —— PM2 会在 PATH 里找名为 tsx 的可执行文件，
+      // 而 npm 包 tsx 装出来的是 node_modules/.bin/tsx，PM2 找不到会报
+      // "Interpreter tsx is NOT AVAILABLE in PATH"，导致 worker 起不来，
+      // 页面上任务永远卡在「生成中」（因为队列里没有消费者）。
+      script: 'npm',
+      args: 'run worker',
       cwd: APP_ROOT,
       env_file: '.env',
       env: {
