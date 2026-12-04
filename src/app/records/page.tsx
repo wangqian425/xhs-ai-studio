@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Button, Card, Empty, Image, Input, Select, Space, Spin, Table, Tag } from 'antd';
+import { Button, Card, Empty, Image, Input, Select, Space, Spin, Table, Tag, Tooltip } from 'antd';
 import { apiGet, apiPost } from '@/lib/client';
 import { hasRunningJob, usePolling } from '@/lib/usePolling';
 import AssetImage from '@/components/AssetImage';
+import JobErrorView, { type JobError } from '@/components/JobErrorView';
 
 type Asset = {
   id: string;
@@ -26,7 +27,7 @@ type Job = {
   id: string;
   name: string;
   status: string;
-  error?: { message?: string } | null;
+  error?: JobError;
   count: number;
   createdAt: string;
   provider?: { id: string; name: string } | null;
@@ -147,7 +148,39 @@ export default function RecordsPage() {
                   <Space direction="vertical" size={2}>
                     <Tag color={STATUS_TAG[v]?.color}>{STATUS_TAG[v]?.text ?? v}</Tag>
                     {row.error?.message && (
-                      <span style={{ fontSize: 12, color: '#cf1322' }}>{row.error.message}</span>
+                      <Tooltip
+                        title={
+                          <div style={{ maxWidth: 520 }}>
+                            <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                              {row.error.message}
+                            </div>
+                            {row.error.detail &&
+                            row.error.detail !== row.error.message ? (
+                              <div
+                                style={{
+                                  marginTop: 6,
+                                  fontSize: 12,
+                                  opacity: 0.85,
+                                  whiteSpace: 'pre-wrap',
+                                  wordBreak: 'break-word',
+                                }}
+                              >
+                                供应商原始报错：{row.error.detail}
+                              </div>
+                            ) : null}
+                            {row.error.fix ? (
+                              <div style={{ marginTop: 6, fontSize: 12, opacity: 0.85 }}>
+                                排查建议：{row.error.fix}
+                              </div>
+                            ) : null}
+                          </div>
+                        }
+                      >
+                        <span style={{ fontSize: 12, color: '#cf1322', cursor: 'help' }}>
+                          {row.error.status ? `HTTP ${row.error.status}：` : ''}
+                          {row.error.message}
+                        </span>
+                      </Tooltip>
                     )}
                   </Space>
                 ),

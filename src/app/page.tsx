@@ -24,6 +24,7 @@ import { downloadAssetsAsZip } from '@/lib/imageActions';
 import { hasRunningJob, usePolling } from '@/lib/usePolling';
 import ImageUploader, { type UploadedAsset } from '@/components/ImageUploader';
 import AssetImage from '@/components/AssetImage';
+import JobErrorView, { type JobError } from '@/components/JobErrorView';
 import NoteEditor, { formatNote, type NoteData } from '@/components/NoteEditor';
 
 type Provider = {
@@ -57,7 +58,7 @@ type Job = {
   id: string;
   name: string;
   status: string;
-  error?: { message?: string } | null;
+  error?: JobError;
   count: number;
   createdAt: string;
   provider?: { id: string; name: string } | null;
@@ -313,9 +314,7 @@ export default function WorkbenchPage() {
                   {current.provider?.name ?? '未知供应商'} ·{' '}
                   {new Date(current.createdAt).toLocaleString('zh-CN')}
                 </div>
-                {current.error?.message && (
-                  <div style={{ color: '#cf1322', marginBottom: 10 }}>{current.error.message}</div>
-                )}
+                {current.error?.message && <JobErrorView error={current.error} />}
                 {outputs.length === 0 ? (
                   <Empty description={current.status === 'running' ? '生成中，请稍候…' : '还没有成片'} />
                 ) : (

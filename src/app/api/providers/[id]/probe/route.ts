@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { apiKeyOf, type ProviderRow } from '@/lib/providers/registry';
-import { requestJson } from '@/lib/http';
+import { requestJson, buildErrorText } from '@/lib/http';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -44,11 +44,13 @@ export async function POST(_req: Request, ctx: Ctx) {
     }
     return ok({ ok: true, message: '连通正常' }, '连通正常');
   } catch (err) {
+    const { message, detail } = buildErrorText(err);
     return ok(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "探测失败",
-        fix: "检查 BaseURL 是否包含正确的路径前缀、模型名是否存在于该账号",
+        error: message,
+        detail,
+        fix: '检查 BaseURL 是否包含正确的路径前缀、模型名是否存在于该账号',
       },
       '',
     );

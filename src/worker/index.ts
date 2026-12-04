@@ -4,6 +4,7 @@ import { prisma } from "../lib/db";
 import { redisConnection } from "../lib/queue";
 import { buildProvider, type ProviderRow } from "../lib/providers/registry";
 import { loadRef } from "../lib/refs";
+import { buildErrorText } from "../lib/http";
 import { saveImage } from "../lib/storage";
 import { fallbackNote, generateNote } from "../lib/text";
 import type { RefInput } from "../lib/providers/types";
@@ -135,11 +136,21 @@ async function runJob(jobId: string) {
       data: { status: "succeeded", error: Prisma.JsonNull },
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    // 供应商的完整报错（状态码 + 原始原因 + 排查建议）全部落库，页面不再只显示一个错误码
+    const { message, fix, status, detail } = buildErrorText(err);
     await prisma.job.update({
       where: { id: jobId },
-      data: { status: "failed", error: { message } },
+      data: {
+        status: "failed",
+        error: {
+          message,
+          ...(fix ? { fix } : {}),
+          ...(status ? { status } : {}),
+          ...(detail && detail !== message ? { detail } : {}),
+        },
+      },
     });
+    console.error(`[job] failed ${jobId} (${status ?? "-"}): ${message}`);
   }
 }
 

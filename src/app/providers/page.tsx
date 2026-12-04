@@ -56,6 +56,7 @@ export default function ProvidersPage() {
         ok: boolean;
         message?: string;
         error?: string;
+        detail?: string;
         fix?: string;
       }>(`/api/providers/${id}/probe`);
       if (res.ok) {

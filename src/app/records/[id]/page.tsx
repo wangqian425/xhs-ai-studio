@@ -10,6 +10,7 @@ import { copyWithToast } from '@/lib/feedback';
 import { downloadAssetsAsZip, toAbsoluteUrl } from '@/lib/imageActions';
 import { usePolling } from '@/lib/usePolling';
 import AssetImage from '@/components/AssetImage';
+import JobErrorView, { type JobError } from '@/components/JobErrorView';
 import NoteEditor, { formatNote, type NoteData } from '@/components/NoteEditor';
 
 type Asset = {
@@ -26,7 +27,7 @@ type Job = {
   id: string;
   name: string;
   status: string;
-  error?: { message?: string } | null;
+  error?: JobError;
   count: number;
   prompt: string;
   negative: string;
@@ -132,6 +133,8 @@ export default function RecordDetailPage() {
         )}
       </Space>
 
+      <JobErrorView error={job.error} />
+
       <Row gutter={16}>
         <Col span={14}>
           <Card
@@ -189,7 +192,6 @@ export default function RecordDetailPage() {
               <Descriptions.Item label="任务名">{job.name || '未命名生成'}</Descriptions.Item>
               <Descriptions.Item label="状态">
                 <Tag color={STATUS_TAG[job.status]?.color}>{STATUS_TAG[job.status]?.text ?? job.status}</Tag>
-                {job.error?.message && <span style={{ color: '#cf1322' }}> {job.error.message}</span>}
               </Descriptions.Item>
               <Descriptions.Item label="模板">
                 {job.template?.name ?? job.templateName ?? '未使用模板'}
