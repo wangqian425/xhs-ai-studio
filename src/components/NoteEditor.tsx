@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, Input, Select, Space, Tag, Tooltip } from 'antd';
-import { CopyOutlined, SaveOutlined } from '@ant-design/icons';
-import { apiPatch } from '@/lib/client';
+import { CopyOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons';
+import { apiPatch, apiPost } from '@/lib/client';
 import { copyWithToast } from '@/lib/feedback';
 
 export type NoteData = {
@@ -35,13 +35,22 @@ type Props = {
   /** 只读模式（详情页查看）时置 false */
   editable?: boolean;
   compact?: boolean;
+  /** 是否显示「换一版文案」按钮（需要能调用后端重新生成） */
+  canRegenerate?: boolean;
 };
 
-export default function NoteEditor({ note, onSaved, editable = true, compact = false }: Props) {
+export default function NoteEditor({
+  note,
+  onSaved,
+  editable = true,
+  compact = false,
+  canRegenerate = false,
+}: Props) {
   const [title, setTitle] = useState(note.title ?? '');
   const [body, setBody] = useState(note.body ?? '');
   const [tags, setTags] = useState<string[]>(note.tags ?? []);
   const [saving, setSaving] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
 
   // 页面会定时轮询刷新父级数据。若直接用 props 覆盖本地输入，
   // 用户刚打的字会被冲掉，所以这里只在「换了另一篇笔记」或「用户没有未保存修改」时同步。
@@ -79,6 +88,32 @@ export default function NoteEditor({ note, onSaved, editable = true, compact = f
     await copyWithToast(formatNote({ title, body, tags }), '全文');
   }
 
+  /**
+   * 换一版文案：重新随机写作角度重新生成，并写回服务端。
+   * 生成结果直接覆盖本地输入框，用户可以再手动微调。
+   */
+  async function regenerate() {
+    setRegenerating(true);
+    try {
+      const res = await apiPost<{ title: string; body: string; tags: string[] }>(
+        `/api/notes/${note.id}/regenerate`,
+      );
+      setTitle(res.title ?? '');
+      setBody(res.body ?? '');
+      setTags(res.tags ?? []);
+      onSaved?.({
+        ...note,
+        title: res.title ?? '',
+        body: res.body ?? '',
+        tags: res.tags ?? [],
+      });
+    } catch {
+      // 失败提示由 client 层统一弹出
+    } finally {
+      setRegenerating(false);
+    }
+  }
+
   async function copyField(kind: 'title' | 'body' | 'tags') {
     const text =
       kind === 'title' ? title : kind === 'body' ? body : tags.map((t) => `#${t}`).join(' ');
@@ -110,6 +145,18 @@ export default function NoteEditor({ note, onSaved, editable = true, compact = f
           <Button size="small" type="primary" icon={<CopyOutlined />} onClick={copyAll}>
             一键复制全文
           </Button>
+          {canRegenerate && (
+            <Tooltip title="重新随机一组角度再写一版">
+              <Button
+                size="small"
+                icon={<ReloadOutlined />}
+                loading={regenerating}
+                onClick={regenerate}
+              >
+                换一版
+              </Button>
+            </Tooltip>
+          )}
         </Space>
       }
     >

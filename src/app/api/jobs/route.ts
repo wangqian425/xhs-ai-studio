@@ -57,16 +57,33 @@ export async function POST(req: Request) {
       providerId,
       prompt,
       negative: mergeNegative(templateNegative, body.negativePrompt ? String(body.negativePrompt) : ''),
+      extraPrompt: body.extraPrompt ? String(body.extraPrompt) : '',
       count,
       status: 'running',
     },
   });
 
   if (assetIds.length) {
-    await prisma.asset.updateMany({
-      where: { id: { in: assetIds } },
-      data: { jobId: job.id, role: 'product', templateId: null },
+    // 产品图是「暂存素材」：上传时行属于用户（jobId 为空），
+    // 创建任务时复制一份快照挂到新任务上，原行不动。
+    // 这样同一批图可以反复生成，历史任务里也各自留得住自己的产品图。
+    const staged = await prisma.asset.findMany({
+      where: { id: { in: assetIds }, jobId: null },
     });
+    for (const a of staged) {
+      await prisma.asset.create({
+        data: {
+          url: a.url,
+          thumbUrl: a.thumbUrl,
+          width: a.width,
+          height: a.height,
+          hash: a.hash,
+          role: 'product',
+          jobId: job.id,
+          sourceName: a.sourceName,
+        },
+      });
+    }
   }
 
   await enqueueJob(job.id);

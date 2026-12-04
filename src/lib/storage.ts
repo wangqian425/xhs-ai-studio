@@ -1,9 +1,8 @@
-﻿import fs from 'node:fs/promises';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
-
-const ROOT = process.env.LOCAL_STORAGE_DIR ?? '.data/uploads';
+import { STORAGE_ROOT } from './storageRoot';
 
 export interface StorageAdapter {
   put(key: string, buf: Buffer, mime?: string): Promise<string>;
@@ -14,7 +13,7 @@ export interface StorageAdapter {
 }
 
 class LocalStorage implements StorageAdapter {
-  private dir = path.resolve(process.cwd(), ROOT);
+  private dir = STORAGE_ROOT;
 
   async ensure() {
     await fs.mkdir(this.dir, { recursive: true });
@@ -37,9 +36,10 @@ class LocalStorage implements StorageAdapter {
   }
 
   async remove(key: string) {
-    // 防止 key 越界删除到 .data/uploads 之外
+    // 防止 key 越界删除到存储根目录之外
     const target = path.resolve(this.dir, key);
-    if (!target.startsWith(this.dir)) return;
+    const relative = path.relative(this.dir, target);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return;
     await fs.rm(target, { force: true });
   }
 }

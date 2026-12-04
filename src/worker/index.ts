@@ -6,7 +6,7 @@ import { buildProvider, type ProviderRow } from "../lib/providers/registry";
 import { loadRef } from "../lib/refs";
 import { buildErrorText } from "../lib/http";
 import { saveImage } from "../lib/storage";
-import { fallbackNote, generateNote } from "../lib/text";
+import { composeNote } from "../lib/noteGen";
 import type { RefInput } from "../lib/providers/types";
 
 async function runJob(jobId: string) {
@@ -96,14 +96,26 @@ async function runJob(jobId: string) {
     }
 
     let note: { title: string; body: string; tags: string[] };
-    try {
-      note = await generateNote({
+    // 文案上下文：随机角度 + 同模板历史标题 + 款号，
+    // 保证同一个模板每次生成的文案都不一样。
+    const outputAssets = await prisma.asset.findMany({
+      where: { jobId: job.id, role: "output" },
+      select: { url: true },
+    });
+    note = await composeNote(
+      {
+        id: job.id,
         prompt: job.prompt,
-        imageCount: outputAssetIds.length,
-      });
-    } catch {
-      note = fallbackNote(job.prompt);
-    }
+        negative: job.negative,
+        extraPrompt: job.extraPrompt,
+        templateName: job.templateName,
+        templateId: job.templateId,
+      },
+      {
+        productNames: productAssets.map((a) => a.sourceName).filter(Boolean),
+        outputUrls: outputAssets.map((a) => a.url),
+      },
+    );
 
     await prisma.note.upsert({
       where: { jobId: job.id },

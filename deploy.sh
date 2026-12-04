@@ -37,7 +37,12 @@ echo "==> [5/6] 构建"
 npm run build
 
 echo "==> [6/6] 重启进程"
-pm2 restart all
+# 用 startOrReload 而不是 restart：改了 ecosystem.config.cjs 也会生效
+if [ -f ecosystem.config.cjs ]; then
+  pm2 startOrReload ecosystem.config.cjs
+else
+  pm2 restart all
+fi
 pm2 save
 
 echo

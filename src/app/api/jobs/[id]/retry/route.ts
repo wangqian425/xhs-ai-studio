@@ -20,16 +20,29 @@ export async function POST(_req: Request, ctx: Ctx) {
       providerId: source.providerId,
       prompt: source.prompt,
       negative: source.negative,
+      extraPrompt: source.extraPrompt,
       count: source.count,
       status: 'running',
     },
   });
 
   if (refIds.length) {
-    await prisma.asset.updateMany({
-      where: { id: { in: refIds } },
-      data: { jobId: job.id, role: 'product', templateId: null },
-    });
+    // 复制快照而不是改绑原行，避免把上一个任务的产品图抢走
+    const assets = await prisma.asset.findMany({ where: { id: { in: refIds } } });
+    for (const a of assets) {
+      await prisma.asset.create({
+        data: {
+          url: a.url,
+          thumbUrl: a.thumbUrl,
+          width: a.width,
+          height: a.height,
+          hash: a.hash,
+          role: 'product',
+          jobId: job.id,
+          sourceName: a.sourceName,
+        },
+      });
+    }
   }
 
   await enqueueJob(job.id);

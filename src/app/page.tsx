@@ -18,7 +18,7 @@ import {
   Tag,
 } from 'antd';
 import { CopyOutlined, DownloadOutlined } from '@ant-design/icons';
-import { apiGet, apiPost } from '@/lib/client';
+import { apiDelete, apiGet, apiPost } from '@/lib/client';
 import { copyWithToast } from '@/lib/feedback';
 import { downloadAssetsAsZip } from '@/lib/imageActions';
 import { hasRunningJob, usePolling } from '@/lib/usePolling';
@@ -107,6 +107,31 @@ export default function WorkbenchPage() {
     }
   }, []);
 
+  /**
+   * 恢复暂存的产品图。
+   *
+   * 上传的产品图是「暂存素材」，服务端会一直留着，
+   * 所以刷新页面后左栏不该空掉 —— 把它们取回来继续用。
+   */
+  useEffect(() => {
+    let cancelled = false;
+    apiGet<UploadedAsset[]>('/api/assets?role=product')
+      .then((staged) => {
+        if (cancelled || !staged?.length) return;
+        setProducts((prev) => {
+          // 已经在列表里的不重复加
+          const known = new Set(prev.map((x) => x.id));
+          return [...prev, ...staged.filter((x) => !known.has(x.id))];
+        });
+      })
+      .catch(() => {
+        // 取不到就算了，不影响主流程
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     load();
   }, [load]);
@@ -158,7 +183,8 @@ export default function WorkbenchPage() {
         negativePrompt: values.negativePrompt ?? '',
         assetIds: products.map((p) => p.id),
       });
-      setProducts([]);
+      // 注意：不清空 products —— 本次上传的产品图保留在左栏，
+      // 可以直接改参数再次生成，服务端也已经把它们复制成了新任务的快照。
       const detail = await apiGet<Job>(`/api/jobs/${res.id}`);
       setCurrent(detail);
     } catch {
@@ -174,6 +200,19 @@ export default function WorkbenchPage() {
       formatNote({ title: current.note.title, body: current.note.body, tags: current.note.tags }),
       '全文',
     );
+  }
+
+  /**
+   * 从上传区移除一张图时，把服务端那条暂存素材记录一并删掉。
+   * 只删「还没被任何任务用上」的暂存行；已经生成过任务的产品图
+   * 会被任务自己留一份快照，所以这里删的是原始暂存行。
+   */
+  async function removeStagedAsset(asset: UploadedAsset) {
+    try {
+      await apiDelete(`/api/assets/${asset.id}`);
+    } catch {
+      // 删除失败不影响界面（列表已经移除了），提示由 client 层统一弹出
+    }
   }
 
   const outputs = (current?.assets ?? []).filter((a) => a.role === 'output');
@@ -255,8 +294,14 @@ export default function WorkbenchPage() {
                   role="product"
                   value={products}
                   onChange={setProducts}
+                  onRemove={removeStagedAsset}
                   hint="上传本次要生成的款式图；模板的参考图已在模板里配置，这里只传产品图。"
                 />
+                {products.length > 0 && (
+                  <div className="muted" style={{ marginTop: 6 }}>
+                    本次上传的 {products.length} 张图会保留在这里，生成后不会清空，可以直接改参数再次生成。
+                  </div>
+                )}
               </Form.Item>
               <Button
                 type="primary"
@@ -329,7 +374,7 @@ export default function WorkbenchPage() {
               </Card>
 
               {current.note ? (
-                <NoteEditor note={current.note} onSaved={() => load()} />
+                <NoteEditor note={current.note} onSaved={() => load()} canRegenerate />
               ) : (
                 <Card size="small" title="笔记文案">
                   <Empty description={current.status === 'running' ? '文案生成中…' : '该任务还没有生成笔记'} />

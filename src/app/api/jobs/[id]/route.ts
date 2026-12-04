@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
-import { removeStoredFile } from '@/lib/storage';
+import { collectAssetFiles, removeUnreferencedFiles } from '@/lib/assetFiles';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -27,13 +27,11 @@ export async function DELETE(_req: Request, ctx: Ctx) {
   });
   if (!current) return fail('记录不存在或已被删除', 404);
 
-  // 成片文件在本地存储里，数据库记录会级联删除，文件需要手动清理
-  for (const asset of current.assets) {
-    await removeStoredFile(asset.url);
-    await removeStoredFile(asset.thumbUrl);
-  }
-
+  // 成片文件在本地存储里，但同一张图可能被别的记录共用，
+  // 所以先删数据库记录（级联删掉素材行），再按引用计数清理文件。
+  const files = collectAssetFiles(current.assets);
   await prisma.job.delete({ where: { id } });
+  await removeUnreferencedFiles(files);
+
   return ok({ id }, `记录「${current.name || '未命名生成'}」已删除`);
 }
-

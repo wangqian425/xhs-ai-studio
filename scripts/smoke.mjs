@@ -130,6 +130,51 @@ const main = async () => {
     (job?.assets ?? []).filter((a) => a.role === "output").length,
     "张",
   );
+
+  // 11.5 成片文件必须能直接访问（覆盖「服务器上看不到图片」这个问题：
+  // web 与 worker 的存储目录不一致时，这里会返回 404）
+  const firstOutput = (job?.assets ?? []).find((a) => a.role === "output");
+  if (firstOutput?.url) {
+    const fileRes = await fetch(BASE + firstOutput.url);
+    console.log(
+      "11.5 成片文件可访问 →",
+      fileRes.status,
+      fileRes.headers.get("content-type") ?? "",
+    );
+  } else {
+    console.log("11.5 成片文件可访问 → 跳过（没有成片）");
+  }
+
+  // 11.6 同一批产品图要能反复生成：再创建一个任务，
+  // 第一个任务里的产品图不能被「搬走」
+  const second = await j("/api/jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      providerId: prov.id,
+      templateId: tpl.id,
+      name: "冒烟测试-复用同一批产品图",
+      count: 1,
+      assetIds,
+    }),
+  });
+  const secondId = second.data?.id;
+  let secondJob = null;
+  for (let i = 0; i < 30; i++) {
+    await sleep(2000);
+    const detail = await j(`/api/jobs/${secondId}`);
+    secondJob = detail.data;
+    if (secondJob?.status === "succeeded" || secondJob?.status === "failed") break;
+  }
+  const firstProducts = (job?.assets ?? []).filter((a) => a.role === "product").length;
+  const secondProducts = (secondJob?.assets ?? []).filter((a) => a.role === "product").length;
+  console.log(
+    "11.6 复用同一批产品图 →",
+    `任务1 产品图 ${firstProducts} 张`,
+    `任务2 产品图 ${secondProducts} 张`,
+    `（期望都是 1 张）`,
+  );
+
   console.log(
     "12. 笔记 →",
     job?.note
@@ -199,6 +244,24 @@ const main = async () => {
     console.log("SMOKE FAILED：任务没有成功");
     process.exit(1);
   }
+
+  // 断言 1：成片文件必须能直接 GET 到（web 与 worker 目录不一致时会 404）
+  if (firstOutput?.url) {
+    const fileRes = await fetch(BASE + firstOutput.url);
+    if (fileRes.status !== 200) {
+      console.log(`SMOKE FAILED：成片文件访问返回 ${fileRes.status}（${firstOutput.url}）`);
+      process.exit(1);
+    }
+  }
+
+  // 断言 2：同一批产品图可以反复生成，且每个任务都保留自己的产品图
+  if (firstProducts !== 1 || secondProducts !== 1) {
+    console.log(
+      `SMOKE FAILED：产品图快照不正确（任务1 ${firstProducts} 张 / 任务2 ${secondProducts} 张，期望各 1 张）`,
+    );
+    process.exit(1);
+  }
+
   console.log("SMOKE OK");
 };
 

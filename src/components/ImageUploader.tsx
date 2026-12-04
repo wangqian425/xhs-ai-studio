@@ -28,6 +28,12 @@ type Props = {
   label?: string;
   hint?: string;
   max?: number;
+  /**
+   * 点「×」移除时的额外清理回调。
+   * 工作台传它：移除的同时把服务端那条暂存素材记录删掉，
+   * 免得磁盘上堆积没人引用的图。模板编辑器不传，维持「保存时解绑」的行为。
+   */
+  onRemove?: (asset: UploadedAsset) => void | Promise<void>;
 };
 
 /** 与服务端 src/app/api/uploads/route.ts 保持一致 */
@@ -42,6 +48,7 @@ export default function ImageUploader({
   label,
   hint,
   max = 12,
+  onRemove,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -201,7 +208,10 @@ export default function ImageUploader({
               <div key={a.id} style={{ position: 'relative' }}>
                 <AssetImage asset={a} size={72} />
                 <span
-                  onClick={() => onChange(value.filter((x) => x.id !== a.id))}
+                  onClick={() => {
+                    onChange(value.filter((x) => x.id !== a.id));
+                    void onRemove?.(a);
+                  }}
                   title="移除"
                   style={{
                     position: 'absolute',

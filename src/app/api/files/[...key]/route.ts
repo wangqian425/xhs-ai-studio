@@ -1,14 +1,19 @@
 import { NextResponse } from 'next/server';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { STORAGE_ROOT } from '@/lib/storageRoot';
 
-const ROOT = path.resolve(process.cwd(), process.env.LOCAL_STORAGE_DIR ?? '.data/uploads');
+export const runtime = 'nodejs';
 
 export async function GET(_req: Request, ctx: { params: Promise<{ key: string[] }> }) {
   const { key } = await ctx.params;
   const rel = key.join('/');
-  const target = path.resolve(ROOT, rel);
-  if (!target.startsWith(ROOT)) return new NextResponse('bad path', { status: 400 });
+  const target = path.resolve(STORAGE_ROOT, rel);
+  // 防止 key 越界访问到存储根目录之外
+  const relative = path.relative(STORAGE_ROOT, target);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    return new NextResponse('bad path', { status: 400 });
+  }
   try {
     const buf = await fs.readFile(target);
     const ext = path.extname(target).toLowerCase();

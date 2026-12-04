@@ -221,7 +221,7 @@ export default function RecordDetailPage() {
 
         <Col span={10}>
           {job.note ? (
-            <NoteEditor note={job.note} onSaved={() => load()} />
+            <NoteEditor note={job.note} onSaved={() => load()} canRegenerate />
           ) : (
             <Card size="small" title="笔记文案">
               <Empty description="该任务还没有生成笔记" />

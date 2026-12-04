@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { setDefaultTemplate } from '@/lib/defaults';
-import { removeStoredFile } from '@/lib/storage';
+import { collectAssetFiles, removeUnreferencedFiles } from '@/lib/assetFiles';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -86,13 +86,11 @@ export async function DELETE(_req: Request, ctx: Ctx) {
   if (tpl.isSystem) return fail('系统模板不能删除，可以另存为新模板后再删除', 400);
 
   const refCount = tpl.refAssets.length;
-  // 先删文件再删记录：DB 里的 Asset 会随模板级联删除，文件需要我们手动清理
-  for (const asset of tpl.refAssets) {
-    await removeStoredFile(asset.url);
-    await removeStoredFile(asset.thumbUrl);
-  }
-
+  // 先删数据库记录（DB 里的 Asset 会随模板级联删除），再按引用计数清理文件：
+  // 同一张图可能也存在于别的素材记录里，不能直接删磁盘文件。
+  const files = collectAssetFiles(tpl.refAssets);
   await prisma.template.delete({ where: { id } });
+  await removeUnreferencedFiles(files);
 
   const suffix = refCount ? `，同时清理了 ${refCount} 张参考图` : '';
   return ok({ id }, `模板「${tpl.name}」已删除${suffix}`);

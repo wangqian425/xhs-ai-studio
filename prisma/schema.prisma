@@ -75,6 +75,8 @@ model Job {
   providerId String?
   prompt     String   @default("")
   negative   String   @default("")
+  /// 本次额外填写的提示词（与模板提示词分开保存，供文案生成时单独使用）
+  extraPrompt String  @default("")
   count      Int      @default(1)
   status     String   @default("running") // running | succeeded | failed
   error      Json?
