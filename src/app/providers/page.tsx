@@ -24,6 +24,7 @@ type Provider = {
   protocol: string;
   baseUrl: string;
   model: string;
+  textModel: string;
   enabled: boolean;
   isDefault: boolean;
   capabilities: {
@@ -35,11 +36,19 @@ type Provider = {
   keyMasked: string;
 };
 
+/** 可用于写文案的对话模型 */
+type TextModelChoice = {
+  id: string;
+  supportsJson: boolean;
+  supportsVision: boolean;
+};
+
 export default function ProvidersPage() {
   const [list, setList] = useState<Provider[]>([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Provider | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [textModels, setTextModels] = useState<TextModelChoice[]>([]);
   const [form] = Form.useForm();
 
   const load = useCallback(async () => {
@@ -49,6 +58,22 @@ export default function ProvidersPage() {
   useEffect(() => {
     load().catch(() => undefined);
   }, [load]);
+
+  /**
+   * 拉取该账号下可用于写文案的对话模型，供「文案模型」下拉选择。
+   * 拉不到不报错 —— 用户也可以直接手填模型名。
+   */
+  const loadTextModels = useCallback(async (providerId?: string) => {
+    const url = providerId
+      ? `/api/providers/${providerId}/text-models`
+      : "/api/providers/text-models";
+    try {
+      const res = await apiGet<{ models: TextModelChoice[] }>(url);
+      setTextModels(res?.models ?? []);
+    } catch {
+      setTextModels([]);
+    }
+  }, []);
 
   async function probe(id: string) {
     try {
@@ -138,7 +163,9 @@ export default function ProvidersPage() {
                 multiImage: true,
                 maxImages: 4,
                 aspectRatios: ["3:4", "1:1"],
+                textModel: undefined,
               });
+              loadTextModels();
               setOpen(true);
             }}
           >
@@ -168,6 +195,12 @@ export default function ProvidersPage() {
               render: (v: string) => <Tag>{v}</Tag>,
             },
             { title: "模型", dataIndex: "model" },
+            {
+              title: "文案模型",
+              dataIndex: "textModel",
+              render: (v: string) =>
+                v ? <Tag color="blue">{v}</Tag> : <span className="muted">自动选择</span>,
+            },
             {
               title: "BaseURL",
               dataIndex: "baseUrl",
@@ -211,6 +244,7 @@ export default function ProvidersPage() {
                     onClick={() => {
                       setEditing(row);
                       form.setFieldsValue({ ...row, apiKey: "" });
+                      loadTextModels(row.id);
                       setOpen(true);
                     }}
                   >
@@ -256,6 +290,24 @@ export default function ProvidersPage() {
           </Form.Item>
           <Form.Item name="model" label="模型名" rules={[{ required: true }]}>
             <Input placeholder="gpt-image-1" />
+          </Form.Item>
+          <Form.Item
+            name="textModel"
+            label="文案模型名"
+            extra="写笔记用的对话模型。留空则自动从该账号下挑一个能写文案的模型 —— 生图模型（如 doubao-seedream-*）不能用来写文案。"
+          >
+            <Select
+              allowClear
+              showSearch
+              placeholder="留空＝自动选择"
+              options={textModels.map((m) => ({
+                value: m.id,
+                label: `${m.id}${m.supportsVision ? " · 可看图" : ""}${m.supportsJson ? " · 支持JSON" : ""}`,
+              }))}
+              filterOption={(input, option) =>
+                String(option?.value ?? "").toLowerCase().includes(input.toLowerCase())
+              }
+            />
           </Form.Item>
           <Form.Item name="apiKey" label="API Key（留空表示不修改）">
             <Input.Password placeholder="sk-..." />

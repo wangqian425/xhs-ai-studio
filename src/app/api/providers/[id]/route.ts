@@ -21,7 +21,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 
   const data: Record<string, unknown> = {};
-  for (const key of ['name', 'baseUrl', 'model', 'protocol', 'enabled', 'capabilities', 'requestTemplate', 'responseJsonPath']) {
+  for (const key of ['name', 'baseUrl', 'model', 'textModel', 'protocol', 'enabled', 'capabilities', 'requestTemplate', 'responseJsonPath']) {
     if (body[key] !== undefined) data[key] = body[key];
   }
   if (body.apiKey) data.apiKeyEnc = encryptSecret(String(body.apiKey));

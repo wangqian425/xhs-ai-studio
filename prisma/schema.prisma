@@ -32,6 +32,8 @@ model Provider {
   baseUrl    String   @default("")
   apiKeyEnc  String   @default("")
   model      String   @default("")
+  /// 该供应商用来写文案的对话模型名；留空则自动挑一个该账号下可用的对话模型
+  textModel  String   @default("")
   /// { multiImage, maxImages, aspectRatios[], supportsEdit }
   capabilities Json   @default("{}")
   requestTemplate  Json  @default("{}")

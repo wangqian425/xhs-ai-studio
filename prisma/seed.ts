@@ -75,9 +75,9 @@ const PROVIDERS = [
   },
   {
     id: "prov-volc-seedream",
-    name: "内置 · 即梦 Seedream 4.0",
+    name: "内置 · 即梦 Seedream 5.0-pro",
     protocol: "volc",
-    model: "doubao-seedream-4-0-250828",
+    model: "doubao-seedream-5-0-pro-260628",
     baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
     capabilities: {
       multiImage: true,

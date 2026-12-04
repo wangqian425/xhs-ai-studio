@@ -1,5 +1,5 @@
 ﻿import { requestJson } from '@/lib/http';
-import { resolveCredential } from '@/lib/arkCredential';
+import { resolveTextModel, type TextModelConfig } from '@/lib/textModel';
 
 export type ChatMessage = {
   role: 'system' | 'user' | 'assistant';
@@ -10,38 +10,18 @@ type ChatResponse = {
   choices?: { message?: { content?: string } }[];
 };
 
+let cached: TextModelConfig | null = null;
+
 /**
  * 文案模型配置。
  *
- * 优先用专门配的 TEXT_API_*；
- * 没配的话用火山方舟的 Key（同一份 Key 也能用豆包的文本模型），
- * 再没有就复用「生图供应商」里已经填好的那个 Key —— 不必为写文案再申请一份。
+ * 具体规则见 src/lib/textModel.ts：优先用运营在供应商上显式指定的文案模型，
+ * 其次用环境变量里配好的独立文案模型，最后自动从生图供应商的账号里
+ * 找一个能写文案的对话模型（复用同一把 Key，不用再申请一份）。
  */
-type TextConfig = { baseUrl: string; apiKey: string; model: string };
-
-let cached: TextConfig | null = null;
-
-async function config(): Promise<TextConfig | null> {
+async function config(): Promise<TextModelConfig | null> {
   if (cached) return cached;
-
-  const envBase = process.env.TEXT_API_BASE_URL?.trim();
-  const envKey = (process.env.TEXT_API_KEY ?? '').trim();
-
-  const cred = await resolveCredential({
-    envBase: envBase && envKey ? envBase : undefined,
-    envKey: envBase && envKey ? envKey : undefined,
-  });
-  if (!cred) return null;
-
-  // 模型名：显式配了就用；走方舟兜底时用豆包文本模型
-  let model = process.env.TEXT_MODEL?.trim();
-  if (!model) {
-    model = cred.baseUrl.includes('ark.cn-beijing')
-      ? (process.env.BUILTIN_VOLC_TEXT_MODEL ?? 'doubao-seed-1-6')
-      : 'deepseek-chat';
-  }
-
-  cached = { baseUrl: cred.baseUrl, apiKey: cred.apiKey, model };
+  cached = await resolveTextModel();
   return cached;
 }
 
@@ -50,29 +30,56 @@ export async function textModelReady(): Promise<boolean> {
   return Boolean(await config());
 }
 
+/**
+ * 调用文案模型。
+ *
+ * 首选模型不可用（比如该账号没开通这个模型）时，自动降级到备选模型，
+ * 避免因为一个模型名过期就让整条笔记掉进兜底模板。
+ */
 export async function chat(
   messages: ChatMessage[],
   opts: { temperature?: number; json?: boolean; model?: string; timeoutMs?: number } = {},
 ): Promise<string> {
   const cfg = await config();
   if (!cfg) throw new Error('未配置文案模型 Key（TEXT_API_KEY，或在「生图供应商」里填一个可用 Key）');
-  const body: Record<string, unknown> = {
-    model: opts.model ?? cfg.model,
-    messages,
-    temperature: opts.temperature ?? 0.8,
-  };
-  if (opts.json) body.response_format = { type: 'json_object' };
 
-  const json = await requestJson<ChatResponse>(`${cfg.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    timeoutMs: opts.timeoutMs ?? 120000,
-  });
+  const candidates = opts.model ? [opts.model] : [cfg.model, ...cfg.fallbacks];
+  let lastError: unknown;
 
-  const content = json.choices?.[0]?.message?.content ?? '';
-  if (!content) throw new Error('文案模型返回为空');
-  return content.trim();
+  for (const model of candidates) {
+    const body: Record<string, unknown> = {
+      model,
+      messages,
+      temperature: opts.temperature ?? 0.8,
+    };
+    if (opts.json) body.response_format = { type: 'json_object' };
+
+    try {
+      const json = await requestJson<ChatResponse>(`${cfg.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        timeoutMs: opts.timeoutMs ?? 120000,
+      });
+
+      const content = json.choices?.[0]?.message?.content ?? '';
+      if (!content) throw new Error('文案模型返回为空');
+      return content.trim();
+    } catch (err) {
+      // 只有「模型不存在/未开通」才值得换模型重试；
+      // 超时、限流这类错误重试也救不回来，直接抛出。
+      lastError = err;
+      if (!isModelUnavailableError(err)) throw err;
+    }
+  }
+
+  throw lastError;
+}
+
+/** 判断错误是不是「模型名不对/该账号没开通这个模型」 */
+function isModelUnavailableError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /InvalidEndpointOrModel|not exist|not activated|未开通|不存在|ModelNotFound/i.test(message);
 }
 
 export type NoteOutput = { title: string; body: string; tags: string[] };

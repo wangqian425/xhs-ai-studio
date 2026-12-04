@@ -1,6 +1,6 @@
 import { requestJson } from '@/lib/http';
 import { storage } from '@/lib/storage';
-import { resolveCredential } from '@/lib/arkCredential';
+import { resolveTextModel } from '@/lib/textModel';
 
 /**
  * 可选的「看图」能力。
@@ -11,9 +11,10 @@ import { resolveCredential } from '@/lib/arkCredential';
  * 没配置视觉模型时整个模块直接跳过，不影响主链路。
  *
  * 凭证来源：
- *   1. VISION_API_BASE_URL + VISION_API_KEY（显式配置）
- *   2. 只配了 VISION_MODEL 时，走火山方舟（复用 BUILTIN_VOLC_*）
- *   3. 都没有时，复用「生图供应商」里已填好的那个 Key（同一份 Key 换个模型名即可）
+ *   1. VISION_API_BASE_URL + VISION_API_KEY + VISION_MODEL（显式配置）
+ *   2. 只配了 VISION_MODEL 时，复用「生图供应商」里已填好的那个 Key（换个模型名即可）
+ *   3. 都没配 → 复用文案模型本身：现在的对话模型大多本身就是多模态
+ *      （方舟的豆包 / DeepSeek / Kimi 都能看图），省得再单独配一套
  */
 
 type VisionResponse = {
@@ -30,18 +31,20 @@ async function config(): Promise<VisionConfig | null> {
   resolved = true;
 
   const envModel = process.env.VISION_MODEL?.trim();
-  if (!envModel) return null;
+  if (envModel) {
+    const envBase = process.env.VISION_API_BASE_URL?.trim();
+    const envKey = process.env.VISION_API_KEY?.trim();
+    if (envBase && envKey) {
+      cached = { baseUrl: envBase.replace(/\/+$/, ''), apiKey: envKey, model: envModel };
+      return cached;
+    }
+  }
 
-  const envBase = process.env.VISION_API_BASE_URL?.trim();
-  const envKey = (process.env.VISION_API_KEY ?? '').trim();
+  // 没单独配视觉模型 → 看看文案模型本身能不能看图
+  const text = await resolveTextModel();
+  if (!text || !text.supportsVision) return null;
 
-  const cred = await resolveCredential({
-    envBase: envBase && envKey ? envBase : undefined,
-    envKey: envBase && envKey ? envKey : undefined,
-  });
-  if (!cred) return null;
-
-  cached = { baseUrl: cred.baseUrl, apiKey: cred.apiKey, model: envModel };
+  cached = { baseUrl: text.baseUrl, apiKey: text.apiKey, model: text.model };
   return cached;
 }
 

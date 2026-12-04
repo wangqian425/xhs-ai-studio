@@ -3,5 +3,6 @@ node_modules
 .data
 .env
 *.log
+.log-*.txt
 tsconfig.tsbuildinfo
 next-env.d.ts
