@@ -118,21 +118,25 @@ jobs:
           set -euo pipefail
           # artifact 里就是 standalone.tar.gz 本身，不用再打包一次
           ls -lh artifact/standalone.tar.gz
-          scp -i ~/.ssh/id_ed25519 artifact/standalone.tar.gz \
+          scp -i ~/.ssh/id_ed25519 -o ConnectTimeout=30 artifact/standalone.tar.gz \
               $DEPLOY_USER@$DEPLOY_HOST:/tmp/standalone.tar.gz
           # scp -r <dir> 会在目标下再建一层同名目录，
           # 所以先传成临时名，再在服务器上 mv 成 .deploy-source
-          scp -i ~/.ssh/id_ed25519 -r source \
+          scp -i ~/.ssh/id_ed25519 -o ConnectTimeout=30 -r source \
               $DEPLOY_USER@$DEPLOY_HOST:/tmp/deploy-source
-          ssh -i ~/.ssh/id_ed25519 $DEPLOY_USER@$DEPLOY_HOST \
+          ssh -i ~/.ssh/id_ed25519 -o ConnectTimeout=30 $DEPLOY_USER@$DEPLOY_HOST \
               "rm -rf $DEPLOY_PATH/.deploy-source && mv /tmp/deploy-source $DEPLOY_PATH/.deploy-source && bash $DEPLOY_PATH/.deploy-source/scripts/deploy-ci.sh"
 
       - name: Health check
         run: |
-          for i in $(seq 1 10); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://47.103.86.250:3000/api/jobs || true)
+          # GitHub runner 连不上服务器的 3000 端口（云厂商安全组只放行 22/80/443），
+          # 所以在服务器本机 curl，再由 runner 通过 ssh 拿结果。
+          for i in $(seq 1 12); do
+            code=$(ssh -i ~/.ssh/id_ed25519 -o ConnectTimeout=20 \
+                    $DEPLOY_USER@$DEPLOY_HOST \
+                    "curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:3000/api/jobs" || echo "000")
             if [ "$code" = "200" ]; then
-              echo "Service healthy (HTTP $code)"
+              echo "Service healthy (HTTP $code on server loopback)"
               exit 0
             fi
             echo "Attempt $i: HTTP $code, waiting..."
