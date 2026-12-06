@@ -48,6 +48,12 @@ log "解压完成，standalone 大小: $(du -sh "$APP_ROOT/.next/standalone" | c
 # ---- 3. 更新随代码走的文件 ----
 log "更新源码侧文件"
 if [ -d "$SRC_DIR" ]; then
+    # worker 用 tsx 直接跑 src/，所以源码必须一起更新
+    if [ -d "$SRC_DIR/src" ]; then
+        rm -rf "$APP_ROOT/src"
+        cp -r "$SRC_DIR/src" "$APP_ROOT/src"
+        log "src/ 已更新"
+    fi
     # prisma 目录：schema 和 seed 脚本
     if [ -d "$SRC_DIR/prisma" ]; then
         rm -rf "$APP_ROOT/prisma"
@@ -55,13 +61,13 @@ if [ -d "$SRC_DIR" ]; then
         log "prisma/ 已更新"
     fi
     # postbuild 已执行过，这里同步一份保证下次本地构建也一致
-    for f in scripts/postbuild.mjs ecosystem.config.cjs deploy.sh; do
+    for f in scripts/postbuild.mjs scripts/deploy-ci.sh ecosystem.config.cjs deploy.sh package.json; do
         if [ -f "$SRC_DIR/$f" ]; then
             mkdir -p "$APP_ROOT/$(dirname "$f")"
             cp "$SRC_DIR/$f" "$APP_ROOT/$f"
         fi
     done
-    chmod +x "$APP_ROOT/deploy.sh" 2>/dev/null || true
+    chmod +x "$APP_ROOT/deploy.sh" "$APP_ROOT/scripts/deploy-ci.sh" 2>/dev/null || true
 fi
 
 # ---- 4. Prisma client 与数据库结构 ----
