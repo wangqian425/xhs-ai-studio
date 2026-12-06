@@ -131,10 +131,9 @@ jobs:
         run: |
           # GitHub runner 连不上服务器的 3000 端口（云厂商安全组只放行 22/80/443），
           # 所以在服务器本机 curl，再由 runner 通过 ssh 拿结果。
+          # 注意：ssh 命令必须写成一行，YAML 里的续行符会被折断导致参数解析失败。
           for i in $(seq 1 12); do
-            code=$(ssh -i ~/.ssh/id_ed25519 -o ConnectTimeout=20 \
-                    $DEPLOY_USER@$DEPLOY_HOST \
-                    "curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:3000/api/jobs" || echo "000")
+            code=$(ssh -i ~/.ssh/id_ed25519 -o ConnectTimeout=20 $DEPLOY_USER@$DEPLOY_HOST "curl -s -o /dev/null -w '%{http_code}' --max-time 8 http://127.0.0.1:3000/api/jobs" 2>/dev/null || echo "000")
             if [ "$code" = "200" ]; then
               echo "Service healthy (HTTP $code on server loopback)"
               exit 0
