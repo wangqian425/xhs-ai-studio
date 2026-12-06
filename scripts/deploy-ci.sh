@@ -20,7 +20,7 @@
 set -euo pipefail
 
 APP_ROOT="${APP_ROOT:-/opt/xhs-ai-studio}"
-TARBALL=/tmp/deploy.tar.gz
+TARBALL=/tmp/standalone.tar.gz
 SRC_DIR="$APP_ROOT/.deploy-source"
 BACKUP_DIR="$APP_ROOT/.next-backup"
 
@@ -73,6 +73,16 @@ fi
 # ---- 4. Prisma client 与数据库结构 ----
 log "生成 Prisma client"
 npx --no-install prisma generate
+
+# standalone 产物里的 prisma 引擎是 CI 机器平台的（linux-x64），
+# 和服务器一致；但保险起见，用服务器本地生成的引擎覆盖回去。
+if [ -d "$APP_ROOT/node_modules/.prisma/client" ]; then
+    if [ -d "$APP_ROOT/.next/standalone/node_modules/.prisma/client" ]; then
+        cp -f "$APP_ROOT/node_modules/.prisma/client/"*.so \
+              "$APP_ROOT/.next/standalone/node_modules/.prisma/client/" 2>/dev/null || true
+        log "已用本地 Prisma 引擎覆盖 standalone 内的引擎"
+    fi
+fi
 
 if [ "${SKIP_DB_PUSH:-0}" != "1" ]; then
     log "同步数据库结构"

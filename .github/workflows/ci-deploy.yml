@@ -51,17 +51,19 @@ jobs:
 
       # 产物：standalone 目录 + 静态资源 + public
       # postbuild.mjs 已把 static/public 拷进 standalone
+      # 打成 tar.gz 再上传，避免 upload-artifact 把上万个小文件逐个上传
       - name: Package artifact
         run: |
           cd .next/standalone
-          tar -czf "$GITHUB_WORKSPACE/deploy.tar.gz" .
+          tar -czf "$GITHUB_WORKSPACE/standalone.tar.gz" .
           cd "$GITHUB_WORKSPACE"
-          ls -lh deploy.tar.gz
+          ls -lh standalone.tar.gz
+          tar -tzf standalone.tar.gz | head -5
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: deploy-standalone
-          path: deploy.tar.gz
+          path: standalone.tar.gz
           retention-days: 3
 
       - name: Upload source (for server-side files)
@@ -114,11 +116,10 @@ jobs:
           DEPLOY_PATH: /opt/xhs-ai-studio
         run: |
           set -euo pipefail
-          # 打包 standalone 产物（只含 .next/standalone 内容）
-          tar -czf deploy.tar.gz -C deploy-standalone .
-          ls -lh deploy.tar.gz
-          scp -i ~/.ssh/id_ed25519 deploy.tar.gz \
-              $DEPLOY_USER@$DEPLOY_HOST:/tmp/deploy.tar.gz
+          # artifact 里就是 standalone.tar.gz 本身，不用再打包一次
+          ls -lh standalone.tar.gz
+          scp -i ~/.ssh/id_ed25519 standalone.tar.gz \
+              $DEPLOY_USER@$DEPLOY_HOST:/tmp/standalone.tar.gz
           # scp -r <dir> 会在目标下再建一层同名目录，
           # 所以先传成临时名，再在服务器上 mv 成 .deploy-source
           scp -i ~/.ssh/id_ed25519 -r deploy-source \
