@@ -1,6 +1,6 @@
 ﻿import { prisma } from '@/lib/db';
 import { decryptSecret } from '@/lib/crypto';
-import { DEFAULT_CAPABILITIES, type ImageProvider, type ProviderCapabilities } from './types';
+import { DEFAULT_CAPABILITIES, limitRefs, type ImageProvider, type ProviderCapabilities } from './types';
 import { generateOpenAIImage } from './openai';
 import { generateGeminiImage } from './gemini';
 import { generateVolcImage } from './volc';
@@ -46,7 +46,8 @@ export function buildProvider(row: ProviderRow): ImageProvider {
     }
     const limited = {
       ...req,
-      refs: capabilities.multiImage ? req.refs.slice(0, capabilities.maxImages) : req.refs.slice(0, 1),
+      // 按角色优先级裁剪（product > pose > bg），而不是简单截断前 N 张
+      refs: limitRefs(req.refs, capabilities),
     };
     switch (row.protocol) {
       case 'mock':

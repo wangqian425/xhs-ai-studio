@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Button,
   Card,
+  Checkbox,
   Col,
   Empty,
   Form,
@@ -26,6 +27,7 @@ import ImageUploader, { type UploadedAsset } from '@/components/ImageUploader';
 import AssetImage from '@/components/AssetImage';
 import JobErrorView, { type JobError } from '@/components/JobErrorView';
 import NoteEditor, { formatNote, type NoteData } from '@/components/NoteEditor';
+import { splitRefs } from '@/lib/refRoles';
 
 type Provider = {
   id: string;
@@ -82,6 +84,8 @@ export default function WorkbenchPage() {
   const [current, setCurrent] = useState<Job | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
+  // 用户勾选的姿势参考图（Asset id）；为空 = 在全部姿势中随机分配
+  const [posePicked, setPosePicked] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -164,6 +168,25 @@ export default function WorkbenchPage() {
     defaultsFilled.current = true;
   }, [providers, templates, form]);
 
+  // 当前选中的模板 → 它的背景图与姿势参考图
+  const templateId = Form.useWatch('templateId', form);
+  const activeTemplate = useMemo(
+    () => templates.find((t) => t.id === templateId) ?? null,
+    [templates, templateId],
+  );
+  const { bg: templateBg, pose: templatePose } = useMemo(
+    () => splitRefs(activeTemplate?.refAssets ?? []),
+    [activeTemplate],
+  );
+
+  // 切换模板时，之前勾选的姿势图不再适用，清空
+  const lastTemplateId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (lastTemplateId.current === templateId) return;
+    lastTemplateId.current = templateId;
+    setPosePicked([]);
+  }, [templateId]);
+
   async function submit(values: {
     providerId: string;
     templateId?: string;
@@ -182,6 +205,8 @@ export default function WorkbenchPage() {
         extraPrompt: values.extraPrompt ?? '',
         negativePrompt: values.negativePrompt ?? '',
         assetIds: products.map((p) => p.id),
+        // 不勾选 = 空数组，服务端会按「在全部姿势中随机分配」处理
+        poseAssetIds: posePicked,
       });
       // 注意：不清空 products —— 本次上传的产品图保留在左栏，
       // 可以直接改参数再次生成，服务端也已经把它们复制成了新任务的快照。
@@ -239,10 +264,17 @@ export default function WorkbenchPage() {
     label: `${p.name}${p.isDefault ? '（默认）' : ''}${p.enabled ? '' : '（已停用）'}${p.hasKey ? '' : '（未配置 Key）'}`,
   }));
 
-  const templateOptions = templates.map((t) => ({
-    value: t.id,
-    label: `${t.name}${t.isDefault ? '（默认）' : ''}${t.refAssets?.length ? `（参考图 ${t.refAssets.length} 张）` : ''}`,
-  }));
+  const templateOptions = templates.map((t) => {
+    const { bg, pose } = splitRefs(t.refAssets ?? []);
+    const parts: string[] = [];
+    // 背景图最多 1 张，按实际生效的数量显示
+    if (bg.length) parts.push('背景 1');
+    if (pose.length) parts.push(`姿势 ${pose.length}`);
+    return {
+      value: t.id,
+      label: `${t.name}${t.isDefault ? '（默认）' : ''}${parts.length ? `（${parts.join(' · ')}）` : ''}`,
+    };
+  });
 
   return (
     <div className="page">
@@ -266,7 +298,7 @@ export default function WorkbenchPage() {
               <Form.Item
                 name="templateId"
                 label="模板"
-                extra="默认使用「模板」页面里设为默认的那一个；模板自带的参考图会自动带入，无需重复上传"
+                extra="默认使用「模板」页面里设为默认的那一个；模板的参考图会自动带入，无需重复上传"
               >
                 <Select
                   allowClear
@@ -289,17 +321,60 @@ export default function WorkbenchPage() {
               <Form.Item name="negativePrompt" label="补充负面词">
                 <Input.TextArea rows={2} placeholder="与模板负面词合并" />
               </Form.Item>
+
+              {/* 姿势参考图多选：不勾 = 在全部姿势中随机分配 */}
+              {templatePose.length > 0 && (
+                <Form.Item label="姿势参考图（可选）">
+                  <div className="muted" style={{ marginBottom: 6 }}>
+                    勾选本次要用的姿势，生成的每张成片会轮流换一张姿势；
+                    不勾选则在模板全部 {templatePose.length} 张姿势里随机分配。
+                  </div>
+                  <Checkbox.Group
+                    value={posePicked}
+                    onChange={(v) => setPosePicked(v as string[])}
+                    style={{ width: '100%' }}
+                  >
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      {templatePose.map((p) => (
+                        <label
+                          key={p.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            border: '1px solid #f0f0f0',
+                            borderRadius: 6,
+                            padding: '4px 8px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Checkbox value={p.id} />
+                          <AssetImage asset={p} size={44} />
+                        </label>
+                      ))}
+                    </div>
+                  </Checkbox.Group>
+                  {posePicked.length > 0 && (
+                    <div className="muted" style={{ marginTop: 6 }}>
+                      已选 {posePicked.length} 张。
+                      <a onClick={() => setPosePicked([])}>清空</a>
+                    </div>
+                  )}
+                </Form.Item>
+              )}
+
               <Form.Item label="产品图（可多张）">
                 <ImageUploader
                   role="product"
                   value={products}
                   onChange={setProducts}
                   onRemove={removeStagedAsset}
-                  hint="上传本次要生成的款式图；模板的参考图已在模板里配置，这里只传产品图。"
+                  hint="上传本次要生成的款式图；生成时成片里的产品会严格取自这些图。模板的参考图已在模板里配置，这里只传产品图。"
                 />
                 {products.length > 0 && (
                   <div className="muted" style={{ marginTop: 6 }}>
                     本次上传的 {products.length} 张图会保留在这里，生成后不会清空，可以直接改参数再次生成。
+                    产物会按上传顺序逐张套用：第 1 张成片用第 1 张产品图，第 2 张用第 2 张，以此类推。
                   </div>
                 )}
               </Form.Item>

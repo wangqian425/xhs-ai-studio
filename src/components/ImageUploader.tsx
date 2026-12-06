@@ -25,9 +25,22 @@ type Props = {
   role: 'ref' | 'product';
   /** 绑定到某个模板（仅 role=ref 有效） */
   templateId?: string;
+  /**
+   * 额外的上传表单字段。
+   * 模板页用它传 refRole（bg = 背景图，pose = 姿势参考图），
+   * 让服务端把参考图按职责分类。
+   */
+  fields?: Record<string, string>;
   label?: string;
   hint?: string;
   max?: number;
+  /**
+   * 替换模式：上传的新图会顶掉已有的图，而不是追加。
+   *
+   * 背景图只有 1 个位置，如果用 max={1} 限制，用户必须先点 × 删掉旧的
+   * 才能换图；replace 让「上传即替换」，少一步操作。
+   */
+  replace?: boolean;
   /**
    * 点「×」移除时的额外清理回调。
    * 工作台传它：移除的同时把服务端那条暂存素材记录删掉，
@@ -45,9 +58,11 @@ export default function ImageUploader({
   onChange,
   role,
   templateId,
+  fields,
   label,
   hint,
   max = 12,
+  replace = false,
   onRemove,
 }: Props) {
   const [busy, setBusy] = useState(false);
@@ -58,7 +73,8 @@ export default function ImageUploader({
 
   /** 客户端校验：类型、大小、数量 */
   function validate(files: File[]): File[] {
-    const room = max - value.length;
+    // 替换模式：只保留最后一张，整个替换掉旧的
+    const room = replace ? 1 : max - value.length;
     if (room <= 0) {
       toastWarning(`最多上传 ${max} 张，已达到上限`);
       return [];
@@ -93,10 +109,14 @@ export default function ImageUploader({
       const res = await uploadFiles(
         '/api/uploads',
         picked,
-        templateId ? { role, templateId } : { role },
+        {
+          ...(templateId ? { role, templateId } : { role }),
+          ...(fields ?? {}),
+        },
       );
       const assets = (res.assets ?? []) as UploadedAsset[];
-      onChange([...value, ...assets]);
+      // 替换模式：顶掉原来的图（旧的会随模板保存时被解绑）
+      onChange(replace ? assets : [...value, ...assets]);
       toastSuccess(`已上传 ${assets.length} 张图片`);
     } catch {
       // 失败提示由 client 层统一弹出

@@ -8,6 +8,11 @@ export const runtime = 'nodejs';
  * 上传素材。
  *   role=ref     模板参考图（可带 templateId 直接绑定到模板）
  *   role=product 生成任务用的产品图（不绑定模板）
+ *
+ * 参考图还可以用 refRole 细分职责（与 role 正交）：
+ *   refRole=bg    背景图：生成时只取它的背景
+ *   refRole=pose  姿势参考图：生成时只取它的姿势
+ * 缺省按 bg 处理（存量参考图全部归为背景图）。
  */
 export async function POST(req: Request) {
   const form = await req.formData();
@@ -17,6 +22,9 @@ export async function POST(req: Request) {
   const roleRaw = String(form.get('role') ?? 'ref');
   const role = roleRaw === 'product' ? 'product' : 'ref';
   const templateIdRaw = String(form.get('templateId') ?? '').trim();
+
+  const refRoleRaw = String(form.get('refRole') ?? 'bg').trim();
+  const refRole = refRoleRaw === 'pose' ? 'pose' : 'bg';
 
   // 只有绑定模板的参考图才写 templateId
   let templateId: string | undefined;
@@ -42,6 +50,7 @@ export async function POST(req: Request) {
           height: saved.height,
           hash: saved.hash,
           role,
+          refRole,
           templateId,
           sourceName: file.name,
         },

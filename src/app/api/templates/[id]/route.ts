@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { setDefaultTemplate } from '@/lib/defaults';
 import { collectAssetFiles, removeUnreferencedFiles } from '@/lib/assetFiles';
+import { bindTemplateRefs, parseRefBinding } from '@/lib/templateRefs';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -35,27 +36,18 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (body.prompt !== undefined) data.prompt = String(body.prompt);
   if (body.negativePrompt !== undefined) data.negativePrompt = String(body.negativePrompt);
   const hasFieldUpdate = Object.keys(data).length > 0;
-  const hasRefUpdate = Array.isArray(body.refAssetIds);
-  if (!hasFieldUpdate && !hasRefUpdate && body.isDefault === undefined) {
+  // 参考图分「背景图 / 姿势参考图」两组，整体替换
+  const binding = parseRefBinding(body as Record<string, unknown>);
+  if (!hasFieldUpdate && !binding && body.isDefault === undefined) {
     return fail('没有需要保存的内容', 400);
   }
   if (hasFieldUpdate) {
     await prisma.template.update({ where: { id }, data: data as never });
   }
 
-  // 替换参考图集合：先解绑旧图，再绑定新图
-  if (hasRefUpdate) {
-    const newIds = body.refAssetIds.map(String);
-    await prisma.asset.updateMany({
-      where: { templateId: id, id: { notIn: newIds } },
-      data: { templateId: null },
-    });
-    if (newIds.length) {
-      await prisma.asset.updateMany({
-        where: { id: { in: newIds } },
-        data: { templateId: id, role: 'ref' },
-      });
-    }
+  // 替换参考图集合：先解绑旧图，再按 refRole 绑定新图
+  if (binding) {
+    await bindTemplateRefs(id, binding);
   }
 
   const updated = await prisma.template.findUniqueOrThrow({

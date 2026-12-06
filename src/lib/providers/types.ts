@@ -38,6 +38,51 @@ export interface ProviderCapabilities {
   supportsSeed: boolean;
 }
 
+/**
+ * 参考图的保留优先级。
+ *
+ * 供应商能吃的参考图数量有限，超出的要丢掉 —— 但丢哪张很关键：
+ * 产品图决定了成片里穿什么，丢了成片就废了；
+ * 姿势图决定姿态，丢了会退回默认姿态；
+ * 背景图最容易补（提示词里描述也能凑个大概），所以最先丢。
+ */
+const REF_PRIORITY: Record<string, number> = {
+  product: 0,
+  pose: 1,
+  bg: 2,
+};
+
+function refPriority(role: string): number {
+  if (role === 'product') return REF_PRIORITY.product;
+  if (role === 'pose') return REF_PRIORITY.pose;
+  return REF_PRIORITY.bg;
+}
+
+/**
+ * 按供应商能力裁剪参考图。
+ *
+ * 裁剪后参考图的顺序会变化（保留优先级高的排在前面），
+ * 因此调用方必须在裁剪之后才生成「参考图清单」，
+ * 否则清单里的编号会和模型实际收到的图错位。
+ */
+export function limitRefs(
+  refs: RefInput[],
+  capabilities: Pick<ProviderCapabilities, 'multiImage' | 'maxImages'>,
+): RefInput[] {
+  const max = capabilities.multiImage ? Math.max(1, capabilities.maxImages) : 1;
+  if (refs.length <= max) return refs;
+
+  // 稳定排序：优先级高的靠前，同优先级保持原顺序
+  const indexed = refs.map((ref, i) => ({ ref, i }));
+  indexed.sort((a, b) => {
+    const d = refPriority(a.ref.role) - refPriority(b.ref.role);
+    return d !== 0 ? d : a.i - b.i;
+  });
+
+  const kept = indexed.slice(0, max).sort((a, b) => a.i - b.i);
+  return kept.map((x) => x.ref);
+}
+
 export interface ImageProvider {
   id: string;
   name: string;

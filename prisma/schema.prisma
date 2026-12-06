@@ -57,6 +57,11 @@ model Asset {
   hash      String   @default("")
   /// ref = 模板参考图；product = 生成时上传的产品图；output = 生成的成片
   role      String   @default("ref")
+  /// 参考图子角色（仅 role=ref 使用）：bg = 背景图（只取背景）；pose = 姿势参考图（只取姿势）
+  /// 存量参考图默认 bg，与「旧参考图全部归为背景图」的约定一致
+  refRole   String   @default("bg")
+  /// 同一批内的顺序（产品图轮换套用时按此排序）
+  seq       Int      @default(0)
   jobId     String?
   /// 绑定到某个模板（仅 role=ref 使用）
   templateId String?
@@ -79,6 +84,12 @@ model Job {
   negative   String   @default("")
   /// 本次额外填写的提示词（与模板提示词分开保存，供文案生成时单独使用）
   extraPrompt String  @default("")
+  /// 组装后的生图提示词（硬性约束段 + 参考图清单 + 模板提示词）
+  /// 与 prompt 分开：prompt 是「内容方向」，直接喂给文案模型；
+  /// imagePrompt 是「送进生图模型的完整文本」，含约束，用于审计
+  imagePrompt String  @default("")
+  /// 本次选中的姿势参考图（模板姿势图的子集）；为空 = 在全部姿势中随机分配
+  poseAssetIds String[] @default([])
   count      Int      @default(1)
   status     String   @default("running") // running | succeeded | failed
   error      Json?

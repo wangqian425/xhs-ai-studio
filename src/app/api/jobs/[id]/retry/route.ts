@@ -21,6 +21,8 @@ export async function POST(_req: Request, ctx: Ctx) {
       prompt: source.prompt,
       negative: source.negative,
       extraPrompt: source.extraPrompt,
+      // 沿用上次的姿势选择；上次是「随机分配」的话这里同样是空的
+      poseAssetIds: source.poseAssetIds,
       count: source.count,
       status: 'running',
     },
@@ -28,6 +30,7 @@ export async function POST(_req: Request, ctx: Ctx) {
 
   if (refIds.length) {
     // 复制快照而不是改绑原行，避免把上一个任务的产品图抢走
+    // seq 一并复制，保持产品图与成片的对应关系
     const assets = await prisma.asset.findMany({ where: { id: { in: refIds } } });
     for (const a of assets) {
       await prisma.asset.create({
@@ -38,6 +41,29 @@ export async function POST(_req: Request, ctx: Ctx) {
           height: a.height,
           hash: a.hash,
           role: 'product',
+          seq: a.seq,
+          jobId: job.id,
+          sourceName: a.sourceName,
+        },
+      });
+    }
+  }
+
+  if (source.poseAssetIds.length) {
+    // 姿势图也留一份快照，记录详情页可以回看这次用的是哪几张
+    const poses = await prisma.asset.findMany({
+      where: { id: { in: source.poseAssetIds }, role: 'ref' },
+    });
+    for (const a of poses) {
+      await prisma.asset.create({
+        data: {
+          url: a.url,
+          thumbUrl: a.thumbUrl,
+          width: a.width,
+          height: a.height,
+          hash: a.hash,
+          role: 'pose',
+          refRole: 'pose',
           jobId: job.id,
           sourceName: a.sourceName,
         },

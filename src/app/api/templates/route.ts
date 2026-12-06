@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
+import { bindTemplateRefs, parseRefBinding } from '@/lib/templateRefs';
 
 export async function GET() {
   const rows = await prisma.template.findMany({
@@ -22,13 +23,10 @@ export async function POST(req: Request) {
       negativePrompt: String(body.negativePrompt ?? ''),
     },
   });
-  // 可选：创建时直接带上已上传的参考图 id
-  const refAssetIds = Array.isArray(body.refAssetIds) ? body.refAssetIds.map(String) : [];
-  if (refAssetIds.length) {
-    await prisma.asset.updateMany({
-      where: { id: { in: refAssetIds } },
-      data: { templateId: created.id, role: 'ref' },
-    });
+  // 可选：创建时直接带上已上传的参考图（分背景图 / 姿势参考图两类）
+  const binding = parseRefBinding(body as Record<string, unknown>);
+  if (binding) {
+    await bindTemplateRefs(created.id, binding);
   }
   const full = await prisma.template.findUniqueOrThrow({
     where: { id: created.id },

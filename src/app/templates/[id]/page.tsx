@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button, Card, Col, Input, Row, Space, Tag } from 'antd';
 import { CheckOutlined, DeleteOutlined, StarOutlined } from '@ant-design/icons';
 import { apiDelete, apiGet, apiPatch } from '@/lib/client';
 import { confirmDanger } from '@/lib/feedback';
 import ImageUploader, { type UploadedAsset } from '@/components/ImageUploader';
+import { splitRefs, pickBg } from '@/lib/refRoles';
+import { buildImagePrompt } from '@/lib/imagePrompt';
 
 type Template = {
   id: string;
@@ -41,6 +43,13 @@ export default function TemplateEditor() {
       .catch(() => undefined);
   }, [params.id]);
 
+  // 拆成背景图 / 姿势参考图两组，各自独立渲染
+  // 背景图最多 1 张：存量模板可能挂了好几张，这里统一只取第一张
+  const { bg, pose } = useMemo(
+    () => ({ bg: pickBg(refs), pose: splitRefs(refs).pose }),
+    [refs],
+  );
+
   async function save() {
     setSaving(true);
     try {
@@ -48,7 +57,8 @@ export default function TemplateEditor() {
         name,
         prompt,
         negativePrompt: negative,
-        refAssetIds: refs.map((r) => r.id),
+        bgAssetIds: bg.map((r) => r.id),
+        poseAssetIds: pose.map((r) => r.id),
       });
       setTpl(updated);
       setRefs(updated.refAssets ?? refs);
@@ -102,6 +112,26 @@ export default function TemplateEditor() {
       setBusy(false);
     }
   }
+
+  /**
+   * 预览最终送进模型的提示词。
+   *
+   * 参考图清单按「背景 → 姿势 → 产品」的顺序生成，
+   * 与 worker 实际传给模型的顺序一致，所以这里能看出模型会看到什么。
+   */
+  const previewPrompt = useMemo(
+    () =>
+      buildImagePrompt({
+        refs: [
+          ...bg.map((a) => ({ role: 'bg', url: a.url })),
+          ...pose.map((a) => ({ role: 'pose', url: a.url })),
+          { role: 'product', url: '' },
+        ],
+        templatePrompt: prompt,
+        variantNote: '本张为第 1/1 张。',
+      }),
+    [bg, pose, prompt],
+  );
 
   if (!tpl) return <div className="page">加载中…</div>;
 
@@ -160,17 +190,35 @@ export default function TemplateEditor() {
           </Col>
           <Col span={10}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <Card size="small" title="模板参考图">
+              <Card size="small" title="背景图（1 张）">
                 <ImageUploader
                   role="ref"
                   templateId={tpl.id}
-                  value={refs}
-                  onChange={setRefs}
-                  hint="这些图会随模板一起保存，每次用该模板生成时自动作为参考图发送，无需重复上传。"
+                  fields={{ refRole: 'bg' }}
+                  max={1}
+                  replace
+                  value={bg}
+                  onChange={(next) => {
+                    // 背景图只保留 1 张：换图时替换掉旧的
+                    setRefs([...next, ...pose]);
+                  }}
+                  hint="生成时只取这张图的背景（场景、光线、色调），不取画面里的人物。再上传一张会直接替换掉当前这张。"
+                />
+              </Card>
+              <Card size="small" title="姿势参考图（多张）">
+                <ImageUploader
+                  role="ref"
+                  templateId={tpl.id}
+                  fields={{ refRole: 'pose' }}
+                  value={pose}
+                  onChange={(next) => {
+                    setRefs([...bg, ...next]);
+                  }}
+                  hint="生成时只取这些图的姿势（肢体姿态、构图、取景视角），图里的人脸、背景、原衣物都不会被带进成片。用户可以在生成前挑选使用哪几张。"
                 />
               </Card>
               <Card size="small" title="最终送入模型的内容">
-                <pre className="preview-box">{prompt || '（空）'}</pre>
+                <pre className="preview-box">{previewPrompt || '（空）'}</pre>
                 {negative && (
                   <>
                     <div className="muted" style={{ marginTop: 10 }}>
@@ -180,7 +228,10 @@ export default function TemplateEditor() {
                   </>
                 )}
                 <div className="muted" style={{ marginTop: 10 }}>
-                  生成时模型会收到：模板参考图 {refs.length} 张 + 本次上传的产品图。
+                  生成时模型会收到：背景图 {bg.length} 张 + 姿势参考图 {pose.length} 张
+                  + 本次上传的产品图。
+                  <br />
+                  「产品必须来自上传的产品图」这条约束是系统内置的，模板里改不掉、也关不掉。
                 </div>
               </Card>
             </Space>

@@ -20,6 +20,7 @@ type Asset = {
   width: number;
   height: number;
   role: string;
+  refRole?: string | null;
   sourceName: string;
 };
 
@@ -31,6 +32,10 @@ type Job = {
   count: number;
   prompt: string;
   negative: string;
+  /// 组装后的完整生图提示词（含硬性约束段与参考图清单）
+  imagePrompt?: string;
+  /// 本次选中的姿势参考图 id；为空 = 随机分配
+  poseAssetIds?: string[];
   createdAt: string;
   provider?: { id: string; name: string; model?: string } | null;
   template?: { id: string; name: string } | null;
@@ -85,11 +90,18 @@ export default function RecordDetailPage() {
   const outputs = job?.assets.filter((a) => a.role === 'output') ?? [];
   const products = job?.assets.filter((a) => a.role === 'product') ?? [];
 
+  /** 本次用到的姿势参考图（创建任务时留了快照） */
+  const usedPoses = (job?.assets ?? []).filter((a) => a.role === 'pose');
+
   /** 打包下载成片 + 文案 */
   async function downloadZip() {
     if (!job) return;
     const note = job.note
-      ? formatNote({ title: job.note.title, body: job.note.body, tags: job.note.tags })
+      ? formatNote({
+          title: job.note.title,
+          body: job.note.body,
+          tags: job.note.tags,
+        })
       : '';
     await downloadAssetsAsZip(
       outputs,
@@ -184,8 +196,32 @@ export default function RecordDetailPage() {
                   ))}
                 </div>
               </Image.PreviewGroup>
+              <div className="muted" style={{ marginTop: 8 }}>
+                成片里的产品严格取自这些图；按上传顺序逐张套用到成片上。
+              </div>
             </Card>
           )}
+
+          <Card size="small" title="本次使用的姿势参考图" style={{ marginTop: 16 }}>
+            {usedPoses.length === 0 ? (
+              <div className="muted">
+                本次没有指定姿势参考图，模型在模板的全部姿势图里随机分配。
+              </div>
+            ) : (
+              <>
+                <Image.PreviewGroup>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    {usedPoses.map((a) => (
+                      <AssetImage key={a.id} asset={a} size={96} />
+                    ))}
+                  </div>
+                </Image.PreviewGroup>
+                <div className="muted" style={{ marginTop: 8 }}>
+                  成片的姿势逐张轮换取自这些参考图。
+                </div>
+              </>
+            )}
+          </Card>
 
           <Card size="small" title="任务信息" style={{ marginTop: 16 }}>
             <Descriptions column={1} size="small">
@@ -213,6 +249,16 @@ export default function RecordDetailPage() {
                   <pre className="preview-box" style={{ maxHeight: 120 }}>
                     {job.negative}
                   </pre>
+                </Descriptions.Item>
+              )}
+              {job.imagePrompt && (
+                <Descriptions.Item label="送入模型的完整提示词">
+                  <pre className="preview-box" style={{ maxHeight: 260 }}>
+                    {job.imagePrompt}
+                  </pre>
+                  <div className="muted" style={{ marginTop: 6 }}>
+                    含系统内置的「产品必须来自上传的产品图」硬性约束，以及按实际顺序编号的参考图清单。
+                  </div>
                 </Descriptions.Item>
               )}
             </Descriptions>

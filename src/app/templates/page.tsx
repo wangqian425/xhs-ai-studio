@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Spin } from "antd";
 import { apiGet } from "@/lib/client";
 import TemplateTable, { type TemplateRow } from "@/components/TemplateTable";
+import { splitRefs } from "@/lib/refRoles";
 
 /** GET /api/templates 返回的原始模板行（含 refAssets 数组） */
 type TemplateDto = {
@@ -15,7 +16,7 @@ type TemplateDto = {
   isSystem: boolean;
   isDefault: boolean;
   updatedAt: string;
-  refAssets?: unknown[];
+  refAssets?: { id: string; refRole?: string | null }[];
 };
 
 export default function TemplatesPage() {
@@ -26,16 +27,22 @@ export default function TemplatesPage() {
     try {
       const rows = await apiGet<TemplateDto[]>("/api/templates");
       setTemplates(
-        rows.map((r) => ({
-          id: r.id,
-          name: r.name,
-          prompt: r.prompt,
-          negativePrompt: r.negativePrompt,
-          isSystem: r.isSystem,
-          isDefault: r.isDefault,
-          updatedAt: r.updatedAt,
-          refCount: r.refAssets?.length ?? 0,
-        })),
+        rows.map((r) => {
+          const refs = r.refAssets ?? [];
+          // 背景图最多 1 张：存量模板可能挂了好几张，这里按实际生效的数量显示
+          const { bg, pose } = splitRefs(refs);
+          return {
+            id: r.id,
+            name: r.name,
+            prompt: r.prompt,
+            negativePrompt: r.negativePrompt,
+            isSystem: r.isSystem,
+            isDefault: r.isDefault,
+            updatedAt: r.updatedAt,
+            bgCount: Math.min(bg.length, 1),
+            poseCount: pose.length,
+          };
+        }),
       );
     } catch {
       // 失败提示由 client 层统一弹出
@@ -62,8 +69,8 @@ export default function TemplatesPage() {
           <div>
             <h2 style={{ margin: 0 }}>模板</h2>
             <div className="muted">
-              模板 = 一段生图提示词 + 一段负面词；工作台创建任务时可直接选用。
-              设为默认后，工作台会自动选中它，不用每次再选一次。
+              模板 = 一段生图提示词 + 一段负面词 + 背景图（1 张）+ 姿势参考图（多张）；
+              工作台创建任务时可直接选用。设为默认后，工作台会自动选中它。
             </div>
           </div>
           <Link href="/templates/new">
