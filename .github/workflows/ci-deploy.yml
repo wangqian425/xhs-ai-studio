@@ -94,13 +94,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: deploy-standalone
-          path: deploy-standalone
+          path: artifact
 
       - name: Download source
         uses: actions/download-artifact@v4
         with:
           name: deploy-source
-          path: deploy-source
+          path: source
 
       - name: Setup SSH
         run: |
@@ -117,12 +117,12 @@ jobs:
         run: |
           set -euo pipefail
           # artifact 里就是 standalone.tar.gz 本身，不用再打包一次
-          ls -lh standalone.tar.gz
-          scp -i ~/.ssh/id_ed25519 standalone.tar.gz \
+          ls -lh artifact/standalone.tar.gz
+          scp -i ~/.ssh/id_ed25519 artifact/standalone.tar.gz \
               $DEPLOY_USER@$DEPLOY_HOST:/tmp/standalone.tar.gz
           # scp -r <dir> 会在目标下再建一层同名目录，
           # 所以先传成临时名，再在服务器上 mv 成 .deploy-source
-          scp -i ~/.ssh/id_ed25519 -r deploy-source \
+          scp -i ~/.ssh/id_ed25519 -r source \
               $DEPLOY_USER@$DEPLOY_HOST:/tmp/deploy-source
           ssh -i ~/.ssh/id_ed25519 $DEPLOY_USER@$DEPLOY_HOST \
               "rm -rf $DEPLOY_PATH/.deploy-source && mv /tmp/deploy-source $DEPLOY_PATH/.deploy-source && bash $DEPLOY_PATH/.deploy-source/scripts/deploy-ci.sh"
