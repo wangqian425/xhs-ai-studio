@@ -310,10 +310,68 @@ const main = async () => {
     'B 的提示词清单里产品图编号为第 1 张',
   );
 
+  // ---------- 路径 C：姿势池轮换 ----------
+  console.log('\n[5] 路径 C：姿势池轮换，生成 3 张');
+  const createdC = await j('/api/jobs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      providerId: prov.id,
+      templateId: tplId,
+      name: '回归测试 C · 姿势池',
+      count: 3,
+      poseMode: 'pose',
+      assetIds: productAssets.map((a) => a.id),
+    }),
+  });
+  const jobC = createdC.data.id;
+  const doneC = await waitJob(jobC);
+  check(doneC?.status === 'succeeded', `任务 C 完成（${doneC?.status}）`);
+
+  const gensC = await generations(jobC);
+  check(gensC.length === 3, `C 记录了 ${gensC.length} 次成片模型调用（期望 3）`);
+
+  gensC.forEach((g, i) => {
+    check(
+      g.prompt.includes('【本张姿态】'),
+      `C 第 ${i + 1} 张提示词含「本张姿态」段`,
+    );
+    check(
+      g.prompt.includes('身体姿态按「本张姿态」执行'),
+      `C 第 ${i + 1} 张背景图职责改为「姿态按本张姿态执行」`,
+    );
+    check(
+      !g.prompt.includes('保留图中人物的身份、姿态、动作、身体朝向'),
+      `C 第 ${i + 1} 张不再锁死姿态 / 动作 / 身体朝向`,
+    );
+    check(
+      g.prompt.includes('脸、五官、发型、肤色、体型'),
+      `C 第 ${i + 1} 张锁死了人物身份`,
+    );
+    check(
+      g.prompt.includes('身份与行为方式（脸怎么挡、手机举在哪、在做什么）照原样'),
+      `C 第 ${i + 1} 张划清了「照原样」的边界，化解与模板文案的冲突`,
+    );
+    check(
+      g.prompt.includes('不得替换、不得重新设计、不得臆造细节'),
+      `C 第 ${i + 1} 张仍含产品保真约束`,
+    );
+  });
+
+  // 姿势分配：前 3 张应互不重复（轮换池正好 3 档）
+  const poseBodies = gensC.map((g) => {
+    const m = g.prompt.match(/【本张姿态】([\s\S]*?)(?:\n\n|$)/);
+    return m ? m[1].trim() : '';
+  });
+  check(
+    new Set(poseBodies).size === poseBodies.length,
+    'C 的 3 张姿势互不重复',
+  );
+
   // ---------- 清理 ----------
   await j(`/api/templates/${tplId}`, { method: 'DELETE' });
   await j(`/api/templates/${tplBId}`, { method: 'DELETE' });
-  for (const id of [jobA, jobB]) {
+  for (const id of [jobA, jobB, jobC]) {
     await prisma.job.delete({ where: { id } }).catch(() => undefined);
   }
   await prisma.$disconnect();

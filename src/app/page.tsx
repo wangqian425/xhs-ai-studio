@@ -13,6 +13,7 @@ import {
   Input,
   InputNumber,
   Row,
+  Radio,
   Select,
   Space,
   Spin,
@@ -217,6 +218,7 @@ export default function WorkbenchPage() {
     count: number;
     extraPrompt?: string;
     negativePrompt?: string;
+    poseMode?: string;
   }) {
     setSubmitting(true);
     try {
@@ -227,6 +229,7 @@ export default function WorkbenchPage() {
         count: values.count ?? 1,
         extraPrompt: values.extraPrompt ?? '',
         negativePrompt: values.negativePrompt ?? '',
+        poseMode: values.poseMode === 'pose' ? 'pose' : 'fixed',
         assetIds: products.map((p) => p.id),
       });
       // 注意：不清空 products —— 本次上传的产品图保留在左栏，
@@ -309,7 +312,7 @@ export default function WorkbenchPage() {
                 // 用户手动改过张数之后，就不再被产品图数量自动覆盖
                 if ('count' in changed) userTouchedCount.current = true;
               }}
-              initialValues={{ count: 1 }}
+              initialValues={{ count: 1, poseMode: 'fixed' }}
             >
               <Form.Item
                 name="providerId"
@@ -343,6 +346,16 @@ export default function WorkbenchPage() {
                 }
               >
                 <InputNumber min={countMin} max={countMax} style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item
+                name="poseMode"
+                label="姿态"
+                extra="「固定姿态」完全沿用背景图的姿势，产品细节最准；「姿势轮换」放开身体姿态让每张图动作不同，身份与场景不变，但服装正面的细节会略有损失。"
+              >
+                <Radio.Group optionType="button" buttonStyle="solid">
+                  <Radio.Button value="fixed">固定姿态</Radio.Button>
+                  <Radio.Button value="pose">姿势轮换</Radio.Button>
+                </Radio.Group>
               </Form.Item>
               <Form.Item name="extraPrompt" label="补充提示词">
                 <Input.TextArea

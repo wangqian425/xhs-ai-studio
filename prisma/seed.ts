@@ -92,6 +92,9 @@ const PROVIDERS = [
       maxImages: 10,
       aspectRatios: ["3:4", "1:1", "4:3", "9:16"],
       supportsEdit: true,
+      // Seedream 支持 seed 参数：同 seed + 同提示词可复现，
+      // 不同 seed 让「同一姿势的不同变体」不重样。
+      supportsSeed: true,
     },
   },
   {

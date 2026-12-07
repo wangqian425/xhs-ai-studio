@@ -25,6 +25,10 @@ export async function POST(_req: Request, ctx: Ctx) {
       prompt: source.prompt,
       negative: source.negative,
       extraPrompt: source.extraPrompt,
+      poseMode: source.poseMode,
+      // 重试沿用原来的种子：这样姿势分配与 seed 序列完全一致，
+      // 才能真正复现上次的出图结果来定位问题。
+      seedBase: source.seedBase,
       count: source.count,
       status: 'running',
     },

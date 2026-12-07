@@ -107,6 +107,10 @@ model Job {
   imagePrompt String  @default("")
   /// 本次选中的姿势参考图（模板姿势图的子集）；为空 = 在全部姿势中随机分配
   poseAssetIds String[] @default([])
+  /// 姿态模式：fixed = 固定姿态（保真优先，默认）；pose = 姿势池轮换（多样优先）
+  poseMode   String   @default("fixed")
+  /// 随机种子基数：同一任务重试时复现同样的姿势分配与 seed 序列
+  seedBase   Int      @default(0)
   count      Int      @default(1)
   status     String   @default("running") // running | succeeded | failed
   error      Json?

@@ -32,6 +32,8 @@ type Job = {
   count: number;
   prompt: string;
   negative: string;
+  /// 姿态模式：fixed = 固定姿态；pose = 姿势池轮换
+  poseMode?: string;
   /// 组装后的完整生图提示词（含硬性约束段与参考图清单）
   imagePrompt?: string;
   createdAt: string;
@@ -230,8 +232,10 @@ export default function RecordDetailPage() {
                 {job.template?.name ?? job.templateName ?? '未使用模板'}
               </Descriptions.Item>
               <Descriptions.Item label="供应商">
-                {job.provider?.name ?? '未知'}
-                {job.provider?.model ? `（${job.provider.model}）` : ''}
+                {job.provider?.name ?? '未知'}                {job.provider?.model ? `（${job.provider.model}）` : ''}
+              </Descriptions.Item>
+              <Descriptions.Item label="姿态">
+                {job.poseMode === 'pose' ? '姿势轮换' : '固定姿态'}
               </Descriptions.Item>
               <Descriptions.Item label="创建时间">
                 {new Date(job.createdAt).toLocaleString('zh-CN')}

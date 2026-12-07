@@ -7,7 +7,8 @@ import { loadRef } from "../lib/refs";
 import { buildErrorText } from "../lib/http";
 import { saveImage } from "../lib/storage";
 import { composeNote } from "../lib/noteGen";
-import { buildImagePrompt, FIXED_NEGATIVE } from "../lib/imagePrompt";
+import { buildImagePrompt, buildVariantNote, FIXED_NEGATIVE } from "../lib/imagePrompt";
+import { pickPoses } from "../lib/posePool";
 import { mergeNegative } from "../lib/template";
 import { generateGhostProduct } from "../lib/productGhost";
 import { limitRefs, type RefInput } from "../lib/providers/types";
@@ -119,6 +120,19 @@ async function runJob(jobId: string) {
     }[] = [];
 
     const total = Math.max(1, job.count);
+
+    // ---- 姿势分配 ----
+    //
+    // 固定姿态（默认）：所有成片都用同一套「照原样」文案，提示词与改造前完全一致。
+    // 姿势池轮换：按 seed 洗牌后轮换，保证前 N 张姿势互不重复；
+    // 同一个 seed 重试时分配结果不变，出问题能复现。
+    const poseMode = job.poseMode === "pose" ? "pose" : "fixed";
+    const poses =
+      poseMode === "pose"
+        ? pickPoses({ total, seed: job.seedBase })
+        : [];
+    const poseFlexible = poseMode === "pose";
+
     for (let i = 0; i < total; i++) {
       // 本张成片用哪张产品图：按上传顺序逐张轮换
       const productSlot = productRefs.length ? productRefs[i % productRefs.length] : null;
@@ -148,7 +162,10 @@ async function runJob(jobId: string) {
         productTotal: productRefs.length,
         index: i,
         total,
+        poseFlexible,
       });
+
+      const pose = poseFlexible ? poses[i % poses.length] : null;
 
       const prompt = buildImagePrompt({
         refs,
@@ -156,6 +173,8 @@ async function runJob(jobId: string) {
         // 这里不要再单独传 extraPrompt，否则补充内容会重复出现两遍
         templatePrompt: job.prompt,
         variantNote,
+        poseInstruction: pose ? pose.instruction : undefined,
+        poseFidelity: pose ? pose.fidelityNote : undefined,
       });
 
       const result = await provider.generate({
@@ -164,6 +183,11 @@ async function runJob(jobId: string) {
         refs,
         aspectRatio: "3:4",
         count: 1,
+        // seed 只有部分供应商支持（目前是 Seedream）。
+        // 不支持的供应商传了也是白传，所以按能力声明决定给不给。
+        seed: provider.capabilities.supportsSeed
+          ? String(job.seedBase + i * 7919)
+          : undefined,
       });
       if (result.images.length === 0) throw new Error("模型没有返回图片");
 
@@ -305,41 +329,10 @@ async function runJob(jobId: string) {
  *
  * 编号必须来自「裁剪之后」的 refs —— 供应商不支持那么多图时，
  * 实际收到的数组顺序和编号都会变，照着原始顺序写就会指错图。
+ *
+ * 实现已迁到 src/lib/imagePrompt.ts（与提示词组装放在一起，
+ * 固定姿态 / 姿势池两套文案才能共用同一份职责清单）。
  */
-function buildVariantNote(opts: {
-  refs: RefInput[];
-  productSlot: { sourceName?: string } | null;
-  productTotal: number;
-  index: number;
-  total: number;
-}): string {
-  const parts: string[] = [`本张为第 ${opts.index + 1}/${opts.total} 张。`];
-
-  // 找到各类参考图在模型实际收到的数组里的序号（从 1 开始）
-  const numOf = (role: string): number =>
-    opts.refs.findIndex((r) => r.role === role) + 1;
-  const bgNum = numOf("bg");
-  const productNum = numOf("product");
-
-  if (bgNum > 0) {
-    parts.push(
-      `第 ${bgNum} 张（背景参考图）里的人物就是画面主体，只把他的服装换成产品参考图里的商品，` +
-        `姿态、动作、取景视角、场景与光线保持不变。`,
-    );
-  }
-
-  if (opts.productSlot && productNum > 0) {
-    const name = opts.productSlot.sourceName?.trim();
-    parts.push(
-      `第 ${productNum} 张是产品参考图${name ? ` ${name}` : ""}的白底产品图，` +
-        `把其中的商品整体穿到第 ${bgNum > 0 ? bgNum : 1} 张的人物身上，` +
-        `商品细节不得替换或臆造，背景图人物原有的服装不得保留。`,
-    );
-  }
-
-  return parts.join("");
-}
-
 const concurrency = Number(process.env.MAX_CONCURRENCY ?? 3);
 
 const worker = new Worker("xhs-jobs", async (job) => runJob(job.data.jobId), {
