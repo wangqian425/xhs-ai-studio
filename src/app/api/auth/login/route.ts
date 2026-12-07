@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { verifyPassword } from '@/lib/password';
 import { SESSION_COOKIE, signSessionToken } from '@/lib/session';
-import { sessionCookieOptions } from '@/lib/auth';
+import { isRequestHttps, sessionCookieOptions } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
@@ -72,7 +72,8 @@ export async function POST(req: Request) {
 
     const token = await signSessionToken({ uid: user.id, role: user.role });
     const store = await cookies();
-    store.set(SESSION_COOKIE, token, sessionCookieOptions());
+    // secure 标志按实际协议定：线上是 http，标了 secure 浏览器就不会存
+    store.set(SESSION_COOKIE, token, sessionCookieOptions(await isRequestHttps(req)));
 
     return ok(
       {

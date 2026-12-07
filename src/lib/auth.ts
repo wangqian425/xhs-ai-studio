@@ -60,25 +60,53 @@ export async function requireAdmin(): Promise<CurrentUser | null> {
 
 /**
  * Cookie 选项。
- * production 下加 secure，走 nginx/https 时 Cookie 不会被明文带出去。
+ *
+ * secure 标志要按「当前请求实际是不是 HTTPS」来定，不能只看 NODE_ENV：
+ * secure 的 Cookie 在 http:// 页面下浏览器会直接拒绝存储
+ * （Chrome 只对 localhost 豁免），表现就是「登录接口返回 200，
+ * 但页面永远停在登录页」。
+ *
+ * 线上是 nginx 反代到 3000，浏览器到 nginx 可能走 HTTP，
+ * nginx 通过 X-Forwarded-Proto 告诉后端原始协议，所以读这个头。
  */
-export function sessionCookieOptions() {
+export function sessionCookieOptions(isHttps?: boolean) {
   return {
     httpOnly: true,
     sameSite: 'lax' as const,
     path: '/',
     maxAge: SESSION_TTL_SEC,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttps === true,
   };
 }
 
 /** 清 Cookie 用的选项（maxAge=0 即可让浏览器立刻丢弃） */
-export function clearCookieOptions() {
+export function clearCookieOptions(isHttps?: boolean) {
   return {
     httpOnly: true,
     sameSite: 'lax' as const,
     path: '/',
     maxAge: 0,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttps === true,
   };
+}
+
+/**
+ * 判断当前请求是否走 HTTPS。
+ *
+ * 优先看 nginx 传来的 X-Forwarded-Proto；
+ * 没有这个头（本地直连 3000）就看请求自身的 URL。
+ */
+export async function isRequestHttps(req?: Request): Promise<boolean> {
+  const forwarded = req?.headers.get('x-forwarded-proto');
+  if (forwarded) return forwarded.split(',')[0].trim() === 'https';
+
+  const url = req?.url;
+  if (url) {
+    try {
+      return new URL(url).protocol === 'https:';
+    } catch {
+      /* 忽略非法 URL */
+    }
+  }
+  return false;
 }
