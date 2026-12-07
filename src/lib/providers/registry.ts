@@ -19,9 +19,23 @@ export type ProviderRow = {
   responseJsonPath?: string | null;
 };
 
+/**
+ * 读取供应商能力声明，并做类型归一化。
+ *
+ * capabilities 在库里是 JSON，老数据可能是「字符串」形态
+ * （例如 aspectRatios 存成 "" 而不是 []），直接展开会把类型带歪。
+ * 这里逐字段归一化，保证拿到的永远是符合 ProviderCapabilities 的形状。
+ */
 export function capabilitiesOf(row: ProviderRow): ProviderCapabilities {
   const raw = (row.capabilities ?? {}) as Partial<ProviderCapabilities>;
-  return { ...DEFAULT_CAPABILITIES, ...raw };
+  const merged = { ...DEFAULT_CAPABILITIES, ...raw };
+  return {
+    ...merged,
+    // 画幅只认数组；脏数据（字符串 / null）一律退回默认
+    aspectRatios: Array.isArray(merged.aspectRatios)
+      ? merged.aspectRatios.filter((a) => typeof a === 'string' && a)
+      : DEFAULT_CAPABILITIES.aspectRatios,
+  };
 }
 
 export function apiKeyOf(row: ProviderRow): string {

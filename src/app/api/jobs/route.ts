@@ -3,6 +3,8 @@ import { ok, fail } from '@/lib/api';
 import { enqueueJob } from '@/lib/queue';
 import { mergeNegative, mergePrompt } from '@/lib/template';
 import { currentUser } from '@/lib/auth';
+import { capabilitiesOf } from '@/lib/providers/registry';
+import { availableAspects, DEFAULT_ASPECT, normalizeAspect } from '@/lib/aspectRatio';
 
 export async function GET() {
   const user = await currentUser();
@@ -52,9 +54,17 @@ export async function POST(req: Request) {
     return fail('提示词为空：请选择模板或填写提示词', 400);
   }
 
-  // 姿态模式：fixed = 固定姿态（保真优先，默认）；pose = 姿势池轮换（多样优先）。
-  // 只认这两个值，其它一律按 fixed 处理。
-  const poseMode = body.poseMode === 'pose' ? 'pose' : 'fixed';
+  // 姿态模式：默认姿势池轮换（每张成片换一个身体姿态）。
+  // fixed = 固定姿态是历史保留项，仅用于回看旧任务；工作台不再暴露这个选项。
+  const poseMode = body.poseMode === 'fixed' ? 'fixed' : 'pose';
+
+  // 成片画幅：白名单校验，非法值退回默认 3:4。
+  const aspectRatio = normalizeAspect(body.aspectRatio);
+  // 供应商不支持该画幅时退回默认，避免用户选了却生成不出来
+  const providerAspects = capabilitiesOf(provider as never).aspectRatios;
+  const aspect = availableAspects(providerAspects).includes(aspectRatio)
+    ? aspectRatio
+    : DEFAULT_ASPECT;
 
   // 生成时上传的是「产品图」，与模板自带的背景图分开存放
   const assetIds: string[] = Array.isArray(body.assetIds) ? body.assetIds.map(String) : [];
@@ -75,6 +85,7 @@ export async function POST(req: Request) {
       negative: mergeNegative(templateNegative, body.negativePrompt ? String(body.negativePrompt) : ''),
       extraPrompt: body.extraPrompt ? String(body.extraPrompt) : '',
       poseMode,
+      aspectRatio: aspect,
       // 种子基数：同一任务重试时用它复现同样的姿势分配与 seed 序列。
       // 这里取当前时间戳的散列，避免连续提交的两个任务分到同一套姿势。
       seedBase: Math.floor(Math.random() * 2_147_483_647),

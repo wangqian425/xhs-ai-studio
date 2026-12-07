@@ -45,7 +45,12 @@ export async function POST(req: Request) {
       return fail(`文件过大（超过 20MB）：${file.name}`, 400);
     }
     try {
-      const saved = await saveImage(buf, { prefix: role === 'product' ? 'product' : 'ref', aspect: '3:4' });
+      // 不裁剪：保留原图比例，只限制最大边长。
+      // 背景图与产品图是喂给模型的原始素材，裁掉的都是信息。
+      const saved = await saveImage(buf, {
+        prefix: role === 'product' ? 'product' : 'ref',
+        aspect: null,
+      });
       const asset = await prisma.asset.create({
         data: {
           url: saved.url,

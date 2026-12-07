@@ -12,6 +12,7 @@ import { usePolling } from '@/lib/usePolling';
 import AssetImage from '@/components/AssetImage';
 import JobErrorView, { type JobError } from '@/components/JobErrorView';
 import NoteEditor, { formatNote, type NoteData } from '@/components/NoteEditor';
+import { ASPECT_LABEL } from '@/lib/aspectRatio';
 
 type Asset = {
   id: string;
@@ -34,6 +35,8 @@ type Job = {
   negative: string;
   /// 姿态模式：fixed = 固定姿态；pose = 姿势池轮换
   poseMode?: string;
+  /// 成片画幅
+  aspectRatio?: string;
   /// 组装后的完整生图提示词（含硬性约束段与参考图清单）
   imagePrompt?: string;
   createdAt: string;
@@ -235,7 +238,10 @@ export default function RecordDetailPage() {
                 {job.provider?.name ?? '未知'}                {job.provider?.model ? `（${job.provider.model}）` : ''}
               </Descriptions.Item>
               <Descriptions.Item label="姿态">
-                {job.poseMode === 'pose' ? '姿势轮换' : '固定姿态'}
+                {job.poseMode === 'fixed' ? '固定姿态' : '姿势轮换'}
+              </Descriptions.Item>
+              <Descriptions.Item label="画幅">
+                {ASPECT_LABEL[job.aspectRatio ?? '3:4'] ?? job.aspectRatio ?? '3:4'}
               </Descriptions.Item>
               <Descriptions.Item label="创建时间">
                 {new Date(job.createdAt).toLocaleString('zh-CN')}

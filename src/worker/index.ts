@@ -9,6 +9,7 @@ import { saveImage } from "../lib/storage";
 import { composeNote } from "../lib/noteGen";
 import { buildImagePrompt, buildVariantNote, FIXED_NEGATIVE } from "../lib/imagePrompt";
 import { pickPoses } from "../lib/posePool";
+import { normalizeAspect } from "../lib/aspectRatio";
 import { mergeNegative } from "../lib/template";
 import { generateGhostProduct } from "../lib/productGhost";
 import { limitRefs, type RefInput } from "../lib/providers/types";
@@ -121,6 +122,11 @@ async function runJob(jobId: string) {
 
     const total = Math.max(1, job.count);
 
+    // ---- 画幅 ----
+    // 成片按用户选择的画幅输出（默认 3:4）。
+    // 上传的参考图 / 产品图保留原图比例，只有成片按画幅走。
+    const aspect = normalizeAspect(job.aspectRatio);
+
     // ---- 姿势分配 ----
     //
     // 固定姿态（默认）：所有成片都用同一套「照原样」文案，提示词与改造前完全一致。
@@ -181,7 +187,7 @@ async function runJob(jobId: string) {
         prompt,
         negativePrompt: mergeNegative(job.negative, FIXED_NEGATIVE),
         refs,
-        aspectRatio: "3:4",
+        aspectRatio: aspect,
         count: 1,
         // seed 只有部分供应商支持（目前是 Seedream）。
         // 不支持的供应商传了也是白传，所以按能力声明决定给不给。
@@ -195,7 +201,7 @@ async function runJob(jobId: string) {
       for (const img of result.images) {
         const saved = await saveImage(img.buf, {
           prefix: "out",
-          aspect: "3:4",
+          aspect,
         });
         const asset = await prisma.asset.create({
           data: {

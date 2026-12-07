@@ -58,20 +58,41 @@ export async function removeStoredFile(url: string): Promise<void> {
 }
 
 
-/** 保存上传/生成的图片：统一裁成目标画幅、剥离 EXIF、生成缩略图 */
+/**
+ * 保存上传/生成的图片。
+ *
+ * aspect 的语义：
+ *   '3:4' 等 —— 居中裁剪成该画幅（成片用，保证输出比例一致）
+ *   null     —— **不裁剪**，只做 EXIF 校正 + 尺寸上限（上传的参考图 / 产品图用）
+ *
+ * 为什么上传图不裁剪：
+ *   上传的背景图与产品图是**喂给模型的原始素材**，裁掉的每一像素都是信息损失。
+ *   比如一件长款外套，裁成 3:4 会把下摆切掉；产品图被裁会直接拉低白底转换后的
+ *   保真度 —— 而保真度正是这个系统的核心卖点。
+ *   所以上传一律保留原图比例，只限制最大边长，避免手机大图把存储撑爆。
+ *
+ * 另注：EXIF 旋转要放在读尺寸之前。
+ *   手机竖拍的照片 EXIF 里标着旋转 90°，rotate() 之后宽高会互换 ——
+ *   如果按未旋转的尺寸去算裁剪区域，裁出来就是错的。
+ */
 export async function saveImage(
   buf: Buffer,
-  opts: { prefix?: string; aspect?: string; maxWidth?: number } = {},
+  opts: { prefix?: string; aspect?: string | null; maxWidth?: number } = {},
 ): Promise<{ url: string; thumbUrl: string; width: number; height: number; hash: string }> {
   const prefix = opts.prefix ?? 'img';
   const hash = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16);
 
-  const meta = await sharp(buf).metadata();
-  const target = opts.aspect ?? '3:4';
-  const ratio = ratioOf(target);
-  const maxWidth = opts.maxWidth ?? 1242;
+  // 先按 EXIF 旋正，再读尺寸 —— 顺序不能反
+  const source = sharp(buf).rotate();
+  const meta = await source.metadata();
 
-  let source = sharp(buf).rotate();
+  const target = opts.aspect ?? null;
+  const ratio = ratioOf(target);
+  // 上限放宽到 2000：1242 对手机原图（常见 3000px+）压缩太狠，
+  // 产品细节（走线、Logo、纹理）在缩放后会糊掉。
+  const maxWidth = opts.maxWidth ?? 2000;
+
+  let pipeline = source;
   const width = meta.width ?? 0;
   const height = meta.height ?? 0;
   if (width && height && ratio) {
@@ -86,10 +107,10 @@ export async function saveImage(
             const h = Math.round(width / ratio);
             return { left: 0, top: Math.round((height - h) / 2), width, height: h };
           })();
-    source = sharp(buf).rotate().extract(cropped);
+    pipeline = sharp(buf).rotate().extract(cropped);
   }
 
-  const resized = source.resize({ width: maxWidth, withoutEnlargement: true });
+  const resized = pipeline.resize({ width: maxWidth, withoutEnlargement: true });
   const jpeg = await resized.jpeg({ quality: 92 }).toBuffer();
   const url = await storage.put(`${prefix}/${hash}.jpg`, jpeg);
 
@@ -100,7 +121,7 @@ export async function saveImage(
   return { url, thumbUrl, width: final.width ?? 0, height: final.height ?? 0, hash };
 }
 
-export function ratioOf(aspect?: string): number | null {
+export function ratioOf(aspect?: string | null): number | null {
   if (!aspect) return null;
   const [w, h] = aspect.split(':').map((n) => Number(n));
   if (!w || !h) return null;

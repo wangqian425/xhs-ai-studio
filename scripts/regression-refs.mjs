@@ -9,6 +9,21 @@
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 
 /**
+ * ⛔ 禁止使用真实生图模型跑测试。
+ *
+ * 这个脚本会创建任务，任务进队列后由 worker 真的调生图模型 ——
+ * 如果选中的供应商是 Seedream / Gemini / OpenAI 兼容，每跑一次回归
+ * 都在烧真金白银。所以这里加一道硬闸：
+ *
+ *   1. 只接受 protocol === 'mock' 的供应商；
+ *   2. 找不到就**直接退出**，绝不 fallback 到别的供应商；
+ *   3. 万一确实要用真模型跑，必须显式设 ALLOW_REAL_MODEL=1（默认禁止）。
+ *
+ * 真实模型的验收请手工在界面上点，别用脚本。
+ */
+const ALLOW_REAL_MODEL = process.env.ALLOW_REAL_MODEL === '1';
+
+/**
  * 站点现在需要登录，脚本先登录拿 Cookie，后面所有请求都带上。
  * 管理员账号从环境变量取，默认用 seed 出来的 admin/admin123456。
  */
@@ -53,20 +68,28 @@ async function login() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function makeImage(color) {
+async function makeImage(color, size) {
   const { default: sharp } = await import('sharp');
+  const [w, h] = String(size ?? '400x500').split('x').map(Number);
   return sharp({
-    create: { width: 400, height: 500, channels: 3, background: color },
+    create: { width: w, height: h, channels: 3, background: color },
   })
     .png()
     .toBuffer();
 }
 
-/** 上传一张图，返回 asset */
+/**
+ * 上传一张图，返回 asset。
+ *
+ * size 形如 '800x600' —— 用来验证「上传图保留原图比例」这件事，
+ * 不同尺寸传上去之后落库的宽高比应当原样保留。
+ */
 async function upload(name, color, fields) {
   const form = new FormData();
-  form.append('file', new Blob([await makeImage(color)], { type: 'image/png' }), name);
-  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  const buf = await makeImage(color, fields?.size);
+  form.append('file', new Blob([buf], { type: 'image/png' }), name);
+  const { size, ...rest } = fields ?? {};
+  for (const [k, v] of Object.entries(rest)) form.append(k, v);
   const up = await j('/api/uploads', { method: 'POST', body: form });
   if (up.status !== 200) throw new Error(`上传失败 ${name}: ${JSON.stringify(up.data)}`);
   return up.data.assets[0];
@@ -176,7 +199,20 @@ const main = async () => {
 
   const providers = (await j('/api/providers')).data;
   const prov = (providers ?? []).find((p) => p.protocol === 'mock');
-  check(Boolean(prov), '找到 mock 供应商');
+  if (!prov) {
+    console.error(
+      '\n✗ 找不到 mock 供应商，已中止（不会 fallback 到真实模型，避免烧额度）。\n' +
+        '  需要 mock 供应商才能跑这个回归；或设 ALLOW_REAL_MODEL=1 显式放行。',
+    );
+    await prisma.$disconnect();
+    process.exit(2);
+  }
+  if (!ALLOW_REAL_MODEL && prov.protocol !== 'mock') {
+    console.error('\n✗ 中止：本次将使用非 mock 供应商。');
+    await prisma.$disconnect();
+    process.exit(2);
+  }
+  check(Boolean(prov), '找到 mock 供应商（不消耗真实模型额度）');
 
   // ---------- 路径 A：带背景图，生成 4 张 ----------
   console.log('\n[3] 路径 A：带背景图，生成 4 张');
@@ -188,6 +224,8 @@ const main = async () => {
       templateId: tplId,
       name: '回归测试 A',
       count: 4,
+      // 固定姿态：验证「照原样」这条老路径没被改坏
+      poseMode: 'fixed',
       assetIds: productAssets.map((a) => a.id),
     }),
   });
@@ -320,7 +358,8 @@ const main = async () => {
       templateId: tplId,
       name: '回归测试 C · 姿势池',
       count: 3,
-      poseMode: 'pose',
+      // 不传 poseMode：默认就应该走姿势池轮换
+      aspectRatio: '1:1',
       assetIds: productAssets.map((a) => a.id),
     }),
   });
@@ -368,10 +407,54 @@ const main = async () => {
     'C 的 3 张姿势互不重复',
   );
 
+  // ---------- 路径 D：画幅 ----------
+  console.log('\n[6] 路径 D：画幅 1:1，生成 2 张');
+  const createdD = await j('/api/jobs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      providerId: prov.id,
+      templateId: tplId,
+      name: '回归测试 D · 画幅',
+      count: 2,
+      aspectRatio: '1:1',
+      assetIds: productAssets.map((a) => a.id),
+    }),
+  });
+  const jobD = createdD.data.id;
+  const doneD = await waitJob(jobD);
+  check(doneD?.status === 'succeeded', `任务 D 完成（${doneD?.status}）`);
+
+  const outsD = await prisma.asset.findMany({
+    where: { jobId: jobD, role: 'output' },
+    select: { width: true, height: true },
+  });
+  check(outsD.length === 2, `D 产出 ${outsD.length} 张成片（期望 2）`);
+  check(
+    outsD.every((o) => o.width === o.height),
+    `D 的成片是正方形（实际 ${outsD.map((o) => `${o.width}x${o.height}`).join(', ')}）`,
+  );
+
+  // ---------- 路径 E：上传图不裁剪 ----------
+  console.log('\n[7] 路径 E：上传图保留原图比例');
+  // 上传一张正方形图，应当仍是正方形（不再被裁成 3:4）
+  const square = await upload('square.png', { r: 10, g: 20, b: 30 }, { size: '800x800' });
+  check(
+    square.width === square.height,
+    `E 正方形上传后仍是正方形（实际 ${square.width}x${square.height}）`,
+  );
+  // 上传一张 4:3 的图，宽高比应当保持
+  const wide = await upload('wide.png', { r: 40, g: 50, b: 60 }, { size: '800x600' });
+  const wideRatio = wide.width / wide.height;
+  check(
+    Math.abs(wideRatio - 4 / 3) < 0.02,
+    `E 4:3 上传后比例未变（实际 ${wide.width}x${wide.height}，比值 ${wideRatio.toFixed(3)}）`,
+  );
+
   // ---------- 清理 ----------
   await j(`/api/templates/${tplId}`, { method: 'DELETE' });
   await j(`/api/templates/${tplBId}`, { method: 'DELETE' });
-  for (const id of [jobA, jobB, jobC]) {
+  for (const id of [jobA, jobB, jobC, jobD]) {
     await prisma.job.delete({ where: { id } }).catch(() => undefined);
   }
   await prisma.$disconnect();

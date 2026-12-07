@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { encryptSecret, maskSecret } from '@/lib/crypto';
-import { apiKeyOf, type ProviderRow } from '@/lib/providers/registry';
+import { apiKeyOf, capabilitiesOf, type ProviderRow } from '@/lib/providers/registry';
 import { currentUser, requireAdmin } from '@/lib/auth';
 
 export const runtime = 'nodejs';
@@ -28,6 +28,8 @@ export async function GET() {
         enabled: r.enabled,
         isDefault: r.isDefault,
         hasKey: Boolean(apiKeyOf(r as unknown as ProviderRow)),
+        // 画幅是工作台下单必需的（决定成片比例），不属于敏感配置，可以给
+        aspectRatios: capabilitiesOf(r as unknown as ProviderRow).aspectRatios,
       })),
       `已加载 ${rows.length} 个供应商`,
     );
@@ -45,6 +47,8 @@ export async function GET() {
       enabled: r.enabled,
       isDefault: r.isDefault,
       capabilities: r.capabilities,
+      // 顶层也给一份画幅列表 —— 工作台按供应商过滤画幅选项时要读这个字段
+      aspectRatios: capabilitiesOf(r as unknown as ProviderRow).aspectRatios,
       requestTemplate: r.requestTemplate,
       responseJsonPath: r.responseJsonPath,
       hasKey: Boolean(apiKeyOf(r as unknown as ProviderRow)),

@@ -30,6 +30,7 @@ const fixedNote = buildVariantNote({
   productTotal: 1,
   index: 0,
   total: 3,
+  poseFlexible: false,
 });
 const fixedPrompt = buildImagePrompt({
   refs,

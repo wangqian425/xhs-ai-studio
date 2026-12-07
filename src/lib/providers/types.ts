@@ -101,6 +101,14 @@ export const DEFAULT_CAPABILITIES: ProviderCapabilities = {
   supportsSeed: false,
 };
 
+/**
+ * 画幅 → 具体像素尺寸。
+ *
+ * 注意各家支持的尺寸集合不同：
+ *   · OpenAI 只认 1024x1024 / 1536x1024 / 1024x1536 三个值，
+ *     所以 4:3 与 16:9 只能映射到 1536x1024（比例略有偏差）。
+ *   · 9:16 与 3:4 都映射到 1024x1536（OpenAI 没有更长的竖图）。
+ */
 export function aspectToSize(aspect: string): string {
   switch (aspect) {
     case '1:1':
