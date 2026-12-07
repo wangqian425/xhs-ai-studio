@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Button, Card, Form, Input, Space } from 'antd';
 import { apiPost } from '@/lib/client';
 import ImageUploader, { type UploadedAsset } from '@/components/ImageUploader';
-import { splitRefs, pickBg } from '@/lib/refRoles';
+import { pickBg } from '@/lib/refRoles';
 import { buildImagePrompt } from '@/lib/imagePrompt';
 
 export default function NewTemplatePage() {
@@ -14,10 +14,7 @@ export default function NewTemplatePage() {
   const [refs, setRefs] = useState<UploadedAsset[]>([]);
   const [prompt, setPrompt] = useState('');
 
-  const { bg, pose } = useMemo(
-    () => ({ bg: pickBg(refs), pose: splitRefs(refs).pose }),
-    [refs],
-  );
+  const bg = useMemo(() => pickBg(refs), [refs]);
 
   async function onFinish(values: {
     name: string;
@@ -31,7 +28,6 @@ export default function NewTemplatePage() {
         prompt: values.prompt ?? '',
         negativePrompt: values.negativePrompt ?? '',
         bgAssetIds: bg.map((r) => r.id),
-        poseAssetIds: pose.map((r) => r.id),
       });
       router.push(`/templates/${created.id}`);
     } catch {
@@ -41,19 +37,24 @@ export default function NewTemplatePage() {
     }
   }
 
+  /**
+   * 预览最终送进模型的提示词。
+   *
+   * 参考图清单按「背景 → 产品」的顺序生成，与 worker 实际传给模型的顺序一致。
+   * 背景图排第一是关键：模型会把第 1 张当作画面主体来锚定，
+   * 也就是「背景图里的人就是成片里的人」，只换服装。
+   */
   const previewPrompt = useMemo(
     () =>
       buildImagePrompt({
         refs: [
-          // 姿势图排第一：模型会把第 1 张参考图当作画面主体来锚定
-          ...pose.map((a) => ({ role: 'pose', url: a.url })),
           ...bg.map((a) => ({ role: 'bg', url: a.url })),
           { role: 'product', url: '' },
         ],
         templatePrompt: prompt,
         variantNote: '本张为第 1/1 张。',
       }),
-    [bg, pose, prompt],
+    [bg, prompt],
   );
 
   return (
@@ -87,17 +88,8 @@ export default function NewTemplatePage() {
               replace
               fields={{ refRole: 'bg' }}
               value={bg}
-              onChange={(next) => setRefs([...next, ...pose])}
-              hint="生成时只取这张图的背景（场景、光线、色调），不取画面里的人物。再上传一张会直接替换掉当前这张。"
-            />
-          </Form.Item>
-          <Form.Item label="姿势参考图（多张）">
-            <ImageUploader
-              role="ref"
-              fields={{ refRole: 'pose' }}
-              value={pose}
-              onChange={(next) => setRefs([...bg, ...next])}
-              hint="生成时只取这些图的姿势（肢体姿态、构图、取景视角），图里的人脸、背景、原衣物都不会被带进成片。"
+              onChange={setRefs}
+              hint="生成时这张图就是画面主体：保留图中人物、姿态、场景与光线，只把服装换成上传的产品图。再上传一张会直接替换掉当前这张。"
             />
           </Form.Item>
           <Form.Item label="最终送入模型的内容">

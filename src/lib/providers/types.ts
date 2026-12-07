@@ -43,18 +43,15 @@ export interface ProviderCapabilities {
  *
  * 供应商能吃的参考图数量有限，超出的要丢掉 —— 但丢哪张很关键：
  * 产品图决定了成片里穿什么，丢了成片就废了；
- * 姿势图决定姿态，丢了会退回默认姿态；
- * 背景图最容易补（提示词里描述也能凑个大概），所以最先丢。
+ * 背景图决定了人物、姿态、场景，丢了整个画面就没了。
  */
 const REF_PRIORITY: Record<string, number> = {
   product: 0,
-  pose: 1,
-  bg: 2,
+  bg: 1,
 };
 
 function refPriority(role: string): number {
   if (role === 'product') return REF_PRIORITY.product;
-  if (role === 'pose') return REF_PRIORITY.pose;
   return REF_PRIORITY.bg;
 }
 

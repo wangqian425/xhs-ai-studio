@@ -17,8 +17,6 @@ export type TemplateRow = {
   updatedAt: string;
   /** 背景图数量（最多 1 张） */
   bgCount: number;
-  /** 姿势参考图数量 */
-  poseCount: number;
 };
 
 export default function TemplateTable({
@@ -49,8 +47,8 @@ export default function TemplateTable({
       content: (
         <div>
           <p style={{ marginBottom: 6 }}>
-            {row.bgCount > 0 || row.poseCount > 0
-              ? `该模板的 ${row.bgCount + row.poseCount} 张参考图会一并删除。`
+            {row.bgCount > 0
+              ? `该模板的 ${row.bgCount} 张参考图会一并删除。`
               : "该模板没有配置参考图。"}
           </p>
           <p style={{ marginBottom: 0 }}>
@@ -126,11 +124,6 @@ export default function TemplateTable({
                 <Tag color="blue">背景 {row.bgCount}</Tag>
               ) : (
                 <span className="muted">无背景</span>
-              )}
-              {row.poseCount > 0 ? (
-                <Tag color="green">姿势 {row.poseCount}</Tag>
-              ) : (
-                <span className="muted">无姿势</span>
               )}
             </Space>
           ),

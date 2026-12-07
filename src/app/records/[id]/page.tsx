@@ -34,8 +34,6 @@ type Job = {
   negative: string;
   /// 组装后的完整生图提示词（含硬性约束段与参考图清单）
   imagePrompt?: string;
-  /// 本次选中的姿势参考图 id；为空 = 随机分配
-  poseAssetIds?: string[];
   createdAt: string;
   provider?: { id: string; name: string; model?: string } | null;
   template?: { id: string; name: string } | null;
@@ -89,9 +87,8 @@ export default function RecordDetailPage() {
 
   const outputs = job?.assets.filter((a) => a.role === 'output') ?? [];
   const products = job?.assets.filter((a) => a.role === 'product') ?? [];
-
-  /** 本次用到的姿势参考图（创建任务时留了快照） */
-  const usedPoses = (job?.assets ?? []).filter((a) => a.role === 'pose');
+  /** 本次用的白底产品图（产品图转白底后的中间产物） */
+  const ghosts = job?.assets.filter((a) => a.role === 'ghost') ?? [];
 
   /** 打包下载成片 + 文案 */
   async function downloadZip() {
@@ -197,27 +194,27 @@ export default function RecordDetailPage() {
                 </div>
               </Image.PreviewGroup>
               <div className="muted" style={{ marginTop: 8 }}>
-                成片里的产品严格取自这些图；按上传顺序逐张套用到成片上。
+                成片里的产品严格取自这些图（先转成白底产品图，再穿到背景图的人物身上）；按上传顺序逐张套用到成片上。
               </div>
             </Card>
           )}
 
-          <Card size="small" title="本次使用的姿势参考图" style={{ marginTop: 16 }}>
-            {usedPoses.length === 0 ? (
+          <Card size="small" title="本次使用的白底产品图" style={{ marginTop: 16 }}>
+            {ghosts.length === 0 ? (
               <div className="muted">
-                本次没有指定姿势参考图，模型在模板的全部姿势图里随机分配。
+                本次没有生成白底产品图（可能转换失败，已回退使用原产品图）。
               </div>
             ) : (
               <>
                 <Image.PreviewGroup>
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    {usedPoses.map((a) => (
+                    {ghosts.map((a) => (
                       <AssetImage key={a.id} asset={a} size={96} />
                     ))}
                   </div>
                 </Image.PreviewGroup>
                 <div className="muted" style={{ marginTop: 8 }}>
-                  成片的姿势逐张轮换取自这些参考图。
+                  上传的产品图会先转成这种去掉模特和白底的产品图，再穿到模板背景图的人物身上 —— 这样画面里只有一个人，不会出现多余的手。
                 </div>
               </>
             )}

@@ -9,6 +9,7 @@ import { saveImage } from "../lib/storage";
 import { composeNote } from "../lib/noteGen";
 import { buildImagePrompt, FIXED_NEGATIVE } from "../lib/imagePrompt";
 import { mergeNegative } from "../lib/template";
+import { generateGhostProduct } from "../lib/productGhost";
 import { limitRefs, type RefInput } from "../lib/providers/types";
 
 /** 参考图（含它在本次生成中的职责） */
@@ -39,28 +40,14 @@ async function runJob(jobId: string) {
     const provider = buildProvider(providerRow);
 
     // ---- 参考图分类 ----
-    // 模板参考图分成「背景图（最多 1 张）」与「姿势参考图（多张）」
+    // 只剩「背景图（最多 1 张）」；人物、姿态、场景、光线都来自它。
     const templateRefs = (job.template?.refAssets ?? []) as unknown as RefAssetRow[];
     const bgAssets = templateRefs.filter((r) => (r.refRole ?? "bg") === "bg");
-    const allPoseAssets = templateRefs.filter((r) => r.refRole === "pose");
-
-    // 用户勾选的姿势图（是模板姿势图的子集）；没勾 = 全部姿势里随机分配
-    const selectedIds = new Set(job.poseAssetIds ?? []);
-    const selectedPoseAssets =
-      selectedIds.size > 0
-        ? allPoseAssets.filter((r) => selectedIds.has(r.id))
-        : [];
-    // 用户勾选的姿势图可能被模板改过导致失效，兜底退回全部姿势
-    const poseAssets = selectedPoseAssets.length > 0 ? selectedPoseAssets : allPoseAssets;
 
     // 产品图快照按上传顺序（seq）排好，逐张轮换套用
     const productAssets = job.assets
       .filter((a) => a.role === "product")
       .sort((a, b) => a.seq - b.seq || a.createdAt.getTime() - b.createdAt.getTime());
-
-    // 用户勾选了姿势 → 严格按勾选顺序轮换；
-    // 用户没勾选 → 在全部姿势里随机洗牌，让相邻成片的姿势不重复。
-    const poseOrder = selectedPoseAssets.length > 0 ? poseAssets : shuffle(poseAssets);
 
     // 把图片读成 buffer；单张缺失不阻断整批
     const loadOne = async (
@@ -77,12 +64,49 @@ async function runJob(jobId: string) {
     };
 
     const bgRef = bgAssets[0] ? await loadOne(bgAssets[0], "bg") : null;
-    const poseRefs = await Promise.all(
-      poseOrder.map(async (p) => ({ asset: p, ref: await loadOne(p, "pose") })),
-    );
     const productRefs = await Promise.all(
       productAssets.map(async (p) => ({ asset: p, ref: await loadOne(p, "product") })),
     );
+
+    // ---- 白底产品图 ----
+    //
+    // 用户上传的产品图通常带模特和手，和背景图里的人一起喂给模型时，
+    // 两个来源对「手怎么摆」的要求互相冲突，模型会拼出第三只手。
+    // 先把产品图重绘成一张干净的白底商品图，模型就只需把它穿到背景图的人身上。
+    //
+    // 每张产品图只转一次（多张成片复用同一张产品图时复用缓存），
+    // 失败则回退用原产品图 —— 一张图转换失败不该拖垮整批生成。
+    const ghostRefs = new Map<string, RefInput>();
+    for (const { asset, ref } of productRefs) {
+      if (!ref) continue;
+      try {
+        const ghost = await generateGhostProduct(provider, ref);
+        ghostRefs.set(asset.id, ghost);
+        // 落库并保存到磁盘，记录详情页可以回看本次用的白底产品图
+        const saved = await saveImage(ghost.buf, { prefix: "ghost", aspect: "3:4" });
+        const ghostAsset = await prisma.asset.create({
+          data: {
+            url: saved.url,
+            thumbUrl: saved.thumbUrl,
+            width: saved.width,
+            height: saved.height,
+            hash: saved.hash,
+            role: "ghost",
+            seq: asset.seq,
+            jobId: job.id,
+            sourceName: asset.sourceName,
+          },
+        });
+        // 让后续引用拿到真实可访问的 url，而不是模型返回的临时地址
+        ghostRefs.set(asset.id, { ...ghost, url: saved.url });
+        console.log(`[job] 白底产品图已生成：${asset.sourceName ?? asset.id} (${ghostAsset.id})`);
+      } catch (err) {
+        console.warn(
+          `[job] 白底产品图生成失败，回退用原产品图：${asset.sourceName ?? asset.id}`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
 
     const outputAssetIds: string[] = [];
     const generationRows: {
@@ -96,33 +120,30 @@ async function runJob(jobId: string) {
 
     const total = Math.max(1, job.count);
     for (let i = 0; i < total; i++) {
-      // 本张成片用哪张姿势图、哪张产品图：
-      // 用户勾选 → 按勾选顺序轮换；没勾 → 在随机洗牌的姿势里轮换
-      const poseSlot = poseRefs.length ? poseRefs[i % poseRefs.length] : null;
+      // 本张成片用哪张产品图：按上传顺序逐张轮换
       const productSlot = productRefs.length ? productRefs[i % productRefs.length] : null;
+      // 优先用白底产品图；转换失败时回退原产品图
+      const productRef =
+        (productSlot ? ghostRefs.get(productSlot.asset.id) : null) ?? productSlot?.ref ?? null;
 
-      // 顺序固定为 姿势 → 背景 → 产品。
+      // 顺序固定为 背景 → 白底产品图。
       //
       // 关键：Seedream 这类模型会把数组第 1 张当作「画面主体」来锚定，
-      // 所以姿势参考图必须占 image[0]。如果背景图排在第一位，
-      // 而背景图里正好有一个人（对镜自拍人像），模型会把那个人连同姿势
-      // 整张搬过来 —— 姿势参考图就完全失效了。
+      // 背景图里的人就是画面主体（姿态、场景、光线全保留），
+      // 白底产品图排在后面只贡献「穿什么」，
+      // 不会和背景图争夺身体 —— 这是消除「第三只手」的关键。
       //
       // 注意：数组顺序 ≠ 裁剪优先级。裁剪优先级在 providers/types.ts 的
-      // REF_PRIORITY（产品 > 姿势 > 背景），那是「超限时丢哪张」用的。
+      // REF_PRIORITY（产品 > 背景），那是「超限时丢谁」用的。
       const rawRefs: RefInput[] = [];
-      if (poseSlot?.ref) rawRefs.push(poseSlot.ref);
       if (bgRef) rawRefs.push(bgRef);
-      if (productSlot?.ref) rawRefs.push(productSlot.ref);
+      if (productRef) rawRefs.push(productRef);
 
       // 先按供应商能力裁剪，再据此生成清单 —— 顺序反了编号就会错位
       const refs = limitRefs(rawRefs, provider.capabilities);
 
       const variantNote = buildVariantNote({
         refs,
-        poseSlot: poseSlot?.asset ?? null,
-        poseTotal: poseRefs.length,
-        posePoolTotal: allPoseAssets.length,
         productSlot: productSlot?.asset ?? null,
         productTotal: productRefs.length,
         index: i,
@@ -287,9 +308,6 @@ async function runJob(jobId: string) {
  */
 function buildVariantNote(opts: {
   refs: RefInput[];
-  poseSlot: { sourceName?: string } | null;
-  poseTotal: number;
-  posePoolTotal: number;
   productSlot: { sourceName?: string } | null;
   productTotal: number;
   index: number;
@@ -300,50 +318,26 @@ function buildVariantNote(opts: {
   // 找到各类参考图在模型实际收到的数组里的序号（从 1 开始）
   const numOf = (role: string): number =>
     opts.refs.findIndex((r) => r.role === role) + 1;
-  const poseNum = numOf("pose");
   const bgNum = numOf("bg");
   const productNum = numOf("product");
 
-  if (opts.poseSlot && poseNum > 0) {
-    const name = opts.poseSlot.sourceName?.trim();
-    parts.push(
-      `第 ${poseNum} 张（姿势参考图${name ? ` ${name}` : ""}）是画面主体，` +
-        `人物的动作、身体朝向、手持物、镜头高度与取景视角必须与第 ${poseNum} 张完全一致。`,
-    );
-  } else {
-    parts.push("本张没有姿势参考图，姿态自然放松即可。");
-  }
-
   if (bgNum > 0) {
     parts.push(
-      `第 ${bgNum} 张（背景参考图）只提供场景与光线，其中的人物、手部与动作不得出现在成片中。`,
+      `第 ${bgNum} 张（背景参考图）里的人物就是画面主体，只把他的服装换成产品参考图里的商品，` +
+        `姿态、动作、取景视角、场景与光线保持不变。`,
     );
   }
 
   if (opts.productSlot && productNum > 0) {
     const name = opts.productSlot.sourceName?.trim();
     parts.push(
-      `本张只使用第 ${productNum} 张（产品参考图${name ? ` ${name}` : ""}）里的那件产品，不得出现其它款式。`,
-    );
-  }
-
-  if (opts.posePoolTotal > opts.poseTotal && opts.poseTotal > 0) {
-    parts.push(
-      `模板共 ${opts.posePoolTotal} 张姿势参考图，本次分配到其中的 ${opts.poseTotal} 张。`,
+      `第 ${productNum} 张是产品参考图${name ? ` ${name}` : ""}的白底产品图，` +
+        `把其中的商品整体穿到第 ${bgNum > 0 ? bgNum : 1} 张的人物身上，` +
+        `商品细节不得替换或臆造，背景图人物原有的服装不得保留。`,
     );
   }
 
   return parts.join("");
-}
-
-/** 洗牌（Fisher-Yates），返回新数组 */
-function shuffle<T>(list: T[]): T[] {
-  const out = [...list];
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
-  }
-  return out;
 }
 
 const concurrency = Number(process.env.MAX_CONCURRENCY ?? 3);

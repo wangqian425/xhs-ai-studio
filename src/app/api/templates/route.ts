@@ -23,7 +23,7 @@ export async function POST(req: Request) {
       negativePrompt: String(body.negativePrompt ?? ''),
     },
   });
-  // 可选：创建时直接带上已上传的参考图（分背景图 / 姿势参考图两类）
+  // 可选：创建时直接带上已上传的背景图
   const binding = parseRefBinding(body as Record<string, unknown>);
   if (binding) {
     await bindTemplateRefs(created.id, binding);

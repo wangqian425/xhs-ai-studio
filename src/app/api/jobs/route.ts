@@ -46,13 +46,8 @@ export async function POST(req: Request) {
   }
 
   const count = Math.max(1, Math.min(9, Number(body.count ?? 1)));
-  // 生成时上传的是「产品图」，与模板自带的参考图分开存放
+  // 生成时上传的是「产品图」，与模板自带的背景图分开存放
   const assetIds: string[] = Array.isArray(body.assetIds) ? body.assetIds.map(String) : [];
-
-  // 用户勾选的姿势参考图（模板姿势图的子集）；不勾 = 在全部姿势中随机分配
-  const poseAssetIds: string[] = Array.isArray(body.poseAssetIds)
-    ? body.poseAssetIds.map(String)
-    : [];
 
   const job = await prisma.job.create({
     data: {
@@ -63,7 +58,6 @@ export async function POST(req: Request) {
       prompt,
       negative: mergeNegative(templateNegative, body.negativePrompt ? String(body.negativePrompt) : ''),
       extraPrompt: body.extraPrompt ? String(body.extraPrompt) : '',
-      poseAssetIds,
       count,
       status: 'running',
     },
@@ -92,29 +86,6 @@ export async function POST(req: Request) {
           hash: a.hash,
           role: 'product',
           seq,
-          jobId: job.id,
-          sourceName: a.sourceName,
-        },
-      });
-    }
-  }
-
-  if (poseAssetIds.length) {
-    // 勾选的姿势参考图也留一份快照，记录详情页可以回看本次用的是哪几张。
-    // 不勾选时不留快照 —— 那种情况由 worker 在全部姿势里随机分配。
-    const poses = await prisma.asset.findMany({
-      where: { id: { in: poseAssetIds }, role: 'ref' },
-    });
-    for (const a of poses) {
-      await prisma.asset.create({
-        data: {
-          url: a.url,
-          thumbUrl: a.thumbUrl,
-          width: a.width,
-          height: a.height,
-          hash: a.hash,
-          role: 'pose',
-          refRole: 'pose',
           jobId: job.id,
           sourceName: a.sourceName,
         },

@@ -36,7 +36,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (body.prompt !== undefined) data.prompt = String(body.prompt);
   if (body.negativePrompt !== undefined) data.negativePrompt = String(body.negativePrompt);
   const hasFieldUpdate = Object.keys(data).length > 0;
-  // 参考图分「背景图 / 姿势参考图」两组，整体替换
+  // 参考图整体替换（背景图）
   const binding = parseRefBinding(body as Record<string, unknown>);
   if (!hasFieldUpdate && !binding && body.isDefault === undefined) {
     return fail('没有需要保存的内容', 400);

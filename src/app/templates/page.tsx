@@ -30,7 +30,7 @@ export default function TemplatesPage() {
         rows.map((r) => {
           const refs = r.refAssets ?? [];
           // 背景图最多 1 张：存量模板可能挂了好几张，这里按实际生效的数量显示
-          const { bg, pose } = splitRefs(refs);
+          const { bg } = splitRefs(refs);
           return {
             id: r.id,
             name: r.name,
@@ -40,7 +40,6 @@ export default function TemplatesPage() {
             isDefault: r.isDefault,
             updatedAt: r.updatedAt,
             bgCount: Math.min(bg.length, 1),
-            poseCount: pose.length,
           };
         }),
       );
@@ -69,8 +68,9 @@ export default function TemplatesPage() {
           <div>
             <h2 style={{ margin: 0 }}>模板</h2>
             <div className="muted">
-              模板 = 一段生图提示词 + 一段负面词 + 背景图（1 张）+ 姿势参考图（多张）；
-              工作台创建任务时可直接选用。设为默认后，工作台会自动选中它。
+              模板 = 一段生图提示词 + 一段负面词 + 背景图（1 张）；
+              背景图里的人物就是成片里的人物，生成时只把服装换成工作台上传的产品图。
+              设为默认后，工作台会自动选中它。
             </div>
           </div>
           <Link href="/templates/new">
