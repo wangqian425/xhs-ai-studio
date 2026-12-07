@@ -14,8 +14,9 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
+    "@ant-design/cssinjs": "1.24.0",
     "@ant-design/icons": "^5.5.2",
-    "@ant-design/nextjs-registry": "^1.0.2",
+    "@ant-design/nextjs-registry": "1.2.0",
     "@prisma/client": "^6.2.1",
     "antd": "^5.22.6",
     "bullmq": "^5.34.6",
