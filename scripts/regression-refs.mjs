@@ -1,5 +1,6 @@
 // 回归验证：模板参考图按职责拆分（背景图 / 姿势参考图）
 //   → 生成时背景只取背景、姿势逐张轮换、产品逐张轮换
+//   → 参考图传入顺序为「姿势 → 背景 → 产品」（姿势图占第 1 张主体锚点）
 //   → 提示词里带「参考图清单」和「产品必须来自上传图」的硬性约束
 //
 // 覆盖两条路径：
@@ -70,6 +71,7 @@ async function generations(jobId) {
   const rows = gens.map((g) => ({
     refs: (g.requestJson?.refs ?? []).map(String),
     prompt: String(g.requestJson?.prompt ?? ''),
+    negative: String(g.requestJson?.negative ?? ''),
   }));
   await prisma.$disconnect();
   return rows;
@@ -174,26 +176,49 @@ const main = async () => {
   check(gensA.length === 4, `A 记录了 ${gensA.length} 次模型调用（期望 4）`);
 
   gensA.forEach((g, i) => {
-    const bgOk = g.refs[0] === bgAsset.url;
-    // 姿势轮换：第 i 张用 pose[i % 2]
+    // 参考图顺序：姿势 → 背景 → 产品
+    // 姿势图必须排第 1，因为模型会把数组第 1 张当作「画面主体」来锚定。
+    // 如果背景图排第 1（且背景图里有人），模型会连人带姿势整张搬过来。
     const expectPose = poseAssets[i % 2].url;
-    // 产品轮换：第 i 张用 product[i % 2]
     const expectProduct = productAssets[i % 2].url;
-    const poseOk = g.refs[1] === expectPose;
+    const poseOk = g.refs[0] === expectPose;
+    const bgOk = g.refs[1] === bgAsset.url;
     const prodOk = g.refs[2] === expectProduct;
     check(
-      bgOk && poseOk && prodOk,
-      `A 第 ${i + 1} 张 refs = [背景, 姿势${i % 2 + 1}, 产品${i % 2 + 1}]（实际 ${g.refs.length} 张）`,
+      poseOk && bgOk && prodOk,
+      `A 第 ${i + 1} 张 refs = [姿势${i % 2 + 1}, 背景, 产品${i % 2 + 1}]（实际 ${g.refs.length} 张）`,
     );
     check(
-      g.prompt.includes('产品必须且只能来自「产品参考图」'),
+      g.prompt.includes('产品必须与第 3 张完全一致'),
       `A 第 ${i + 1} 张提示词含产品保真约束`,
     );
     check(
-      g.prompt.includes('第 1 张：背景参考图') &&
-        g.prompt.includes('第 2 张：姿势参考图') &&
+      g.prompt.includes('第 1 张：姿势参考图') &&
+        g.prompt.includes('第 2 张：背景参考图') &&
         g.prompt.includes('第 3 张：产品参考图'),
       `A 第 ${i + 1} 张提示词的参考图清单编号与实际顺序一致`,
+    );
+    // 姿势锚定：模型必须被明确告知「谁是主体、姿势照谁」
+    check(
+      g.prompt.includes('是画面主体') &&
+        g.prompt.includes('必须与第 1 张完全一致'),
+      `A 第 ${i + 1} 张提示词锚定了姿势参考图为主体`,
+    );
+    // 背景图人物禁入：防止背景图里的人被一起搬过来
+    check(
+      g.prompt.includes('图中的人物、手部、动作与脸部一律不得出现在成片中'),
+      `A 第 ${i + 1} 张提示词禁止背景图人物出现`,
+    );
+    // 「参考图」消歧
+    check(
+      g.prompt.includes('默认指产品参考图'),
+      `A 第 ${i + 1} 张提示词消歧了「参考图」`,
+    );
+    // 固定负面词必须带上「背景人物/姿势抄背景」这两条
+    check(
+      g.negative.includes('background person in output') &&
+        g.negative.includes('pose copied from background reference'),
+      `A 第 ${i + 1} 张负面词含背景人物/姿势约束`,
     );
   });
 
@@ -218,7 +243,7 @@ const main = async () => {
   const gensB = await generations(jobB);
   check(gensB.length === 3, `B 记录了 ${gensB.length} 次模型调用（期望 3）`);
 
-  const poseUrlsB = gensB.map((g) => g.refs[1]);
+  const poseUrlsB = gensB.map((g) => g.refs[0]);
   check(
     poseUrlsB.every((u) => poseAssets.some((p) => p.url === u)),
     'B 每张成片的姿势都来自模板的 3 张姿势图',
@@ -228,7 +253,7 @@ const main = async () => {
     `B 的 3 张成片用了 3 个不同姿势（实际 ${new Set(poseUrlsB).size} 个）`,
   );
   check(
-    gensB.every((g) => g.refs[0] === bgAsset.url),
+    gensB.every((g) => g.refs[1] === bgAsset.url),
     'B 每张成片都带了背景图',
   );
   check(

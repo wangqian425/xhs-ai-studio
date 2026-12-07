@@ -7,7 +7,8 @@ import { loadRef } from "../lib/refs";
 import { buildErrorText } from "../lib/http";
 import { saveImage } from "../lib/storage";
 import { composeNote } from "../lib/noteGen";
-import { buildImagePrompt } from "../lib/imagePrompt";
+import { buildImagePrompt, FIXED_NEGATIVE } from "../lib/imagePrompt";
+import { mergeNegative } from "../lib/template";
 import { limitRefs, type RefInput } from "../lib/providers/types";
 
 /** 参考图（含它在本次生成中的职责） */
@@ -100,16 +101,25 @@ async function runJob(jobId: string) {
       const poseSlot = poseRefs.length ? poseRefs[i % poseRefs.length] : null;
       const productSlot = productRefs.length ? productRefs[i % productRefs.length] : null;
 
-      // 顺序固定为 背景 → 姿势 → 产品，和「参考图清单」的编号一致
+      // 顺序固定为 姿势 → 背景 → 产品。
+      //
+      // 关键：Seedream 这类模型会把数组第 1 张当作「画面主体」来锚定，
+      // 所以姿势参考图必须占 image[0]。如果背景图排在第一位，
+      // 而背景图里正好有一个人（对镜自拍人像），模型会把那个人连同姿势
+      // 整张搬过来 —— 姿势参考图就完全失效了。
+      //
+      // 注意：数组顺序 ≠ 裁剪优先级。裁剪优先级在 providers/types.ts 的
+      // REF_PRIORITY（产品 > 姿势 > 背景），那是「超限时丢哪张」用的。
       const rawRefs: RefInput[] = [];
-      if (bgRef) rawRefs.push(bgRef);
       if (poseSlot?.ref) rawRefs.push(poseSlot.ref);
+      if (bgRef) rawRefs.push(bgRef);
       if (productSlot?.ref) rawRefs.push(productSlot.ref);
 
       // 先按供应商能力裁剪，再据此生成清单 —— 顺序反了编号就会错位
       const refs = limitRefs(rawRefs, provider.capabilities);
 
       const variantNote = buildVariantNote({
+        refs,
         poseSlot: poseSlot?.asset ?? null,
         poseTotal: poseRefs.length,
         posePoolTotal: allPoseAssets.length,
@@ -129,7 +139,7 @@ async function runJob(jobId: string) {
 
       const result = await provider.generate({
         prompt,
-        negativePrompt: job.negative,
+        negativePrompt: mergeNegative(job.negative, FIXED_NEGATIVE),
         refs,
         aspectRatio: "3:4",
         count: 1,
@@ -160,7 +170,8 @@ async function runJob(jobId: string) {
 
       generationRows.push({
         prompt,
-        negative: job.negative,
+        // 记的是真正发出去的那份（含固定负面词），便于事后审计
+        negative: mergeNegative(job.negative, FIXED_NEGATIVE),
         refs: refs.map((r) => r.url),
         outputIds: idsForThis,
         cost: result.cost,
@@ -268,10 +279,14 @@ async function runJob(jobId: string) {
 /**
  * 本张成片的变体说明。
  *
- * 告诉模型「这张用的是哪张参考图」，让同一批多张图之间有明确的区分，
+ * 告诉模型「这张用的是第几张参考图」，让同一批多张图之间有明确的区分，
  * 避免模型把上一张的残留带进来。
+ *
+ * 编号必须来自「裁剪之后」的 refs —— 供应商不支持那么多图时，
+ * 实际收到的数组顺序和编号都会变，照着原始顺序写就会指错图。
  */
 function buildVariantNote(opts: {
+  refs: RefInput[];
   poseSlot: { sourceName?: string } | null;
   poseTotal: number;
   posePoolTotal: number;
@@ -282,19 +297,33 @@ function buildVariantNote(opts: {
 }): string {
   const parts: string[] = [`本张为第 ${opts.index + 1}/${opts.total} 张。`];
 
-  if (opts.poseSlot) {
+  // 找到各类参考图在模型实际收到的数组里的序号（从 1 开始）
+  const numOf = (role: string): number =>
+    opts.refs.findIndex((r) => r.role === role) + 1;
+  const poseNum = numOf("pose");
+  const bgNum = numOf("bg");
+  const productNum = numOf("product");
+
+  if (opts.poseSlot && poseNum > 0) {
     const name = opts.poseSlot.sourceName?.trim();
     parts.push(
-      `本张姿势严格照搬「姿势参考图」${name ? `（${name}）` : ''}的肢体姿态与取景视角。`,
+      `第 ${poseNum} 张（姿势参考图${name ? ` ${name}` : ""}）是画面主体，` +
+        `人物的动作、身体朝向、手持物、镜头高度与取景视角必须与第 ${poseNum} 张完全一致。`,
     );
   } else {
     parts.push("本张没有姿势参考图，姿态自然放松即可。");
   }
 
-  if (opts.productSlot) {
+  if (bgNum > 0) {
+    parts.push(
+      `第 ${bgNum} 张（背景参考图）只提供场景与光线，其中的人物、手部与动作不得出现在成片中。`,
+    );
+  }
+
+  if (opts.productSlot && productNum > 0) {
     const name = opts.productSlot.sourceName?.trim();
     parts.push(
-      `本张只使用「产品参考图」${name ? `（${name}）` : ''}里的那件产品，不得出现其它款式。`,
+      `本张只使用第 ${productNum} 张（产品参考图${name ? ` ${name}` : ""}）里的那件产品，不得出现其它款式。`,
     );
   }
 

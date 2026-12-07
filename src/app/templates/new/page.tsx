@@ -45,8 +45,9 @@ export default function NewTemplatePage() {
     () =>
       buildImagePrompt({
         refs: [
-          ...bg.map((a) => ({ role: 'bg', url: a.url })),
+          // 姿势图排第一：模型会把第 1 张参考图当作画面主体来锚定
           ...pose.map((a) => ({ role: 'pose', url: a.url })),
+          ...bg.map((a) => ({ role: 'bg', url: a.url })),
           { role: 'product', url: '' },
         ],
         templatePrompt: prompt,

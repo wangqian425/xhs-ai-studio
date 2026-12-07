@@ -116,15 +116,16 @@ export default function TemplateEditor() {
   /**
    * 预览最终送进模型的提示词。
    *
-   * 参考图清单按「背景 → 姿势 → 产品」的顺序生成，
+   * 参考图清单按「姿势 → 背景 → 产品」的顺序生成，
    * 与 worker 实际传给模型的顺序一致，所以这里能看出模型会看到什么。
+   * 姿势图排第一是关键：模型会把第 1 张当作画面主体来锚定。
    */
   const previewPrompt = useMemo(
     () =>
       buildImagePrompt({
         refs: [
-          ...bg.map((a) => ({ role: 'bg', url: a.url })),
           ...pose.map((a) => ({ role: 'pose', url: a.url })),
+          ...bg.map((a) => ({ role: 'bg', url: a.url })),
           { role: 'product', url: '' },
         ],
         templatePrompt: prompt,
