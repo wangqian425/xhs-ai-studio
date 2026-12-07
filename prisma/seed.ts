@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { hashPassword } from "../src/lib/password";
 
 const prisma = new PrismaClient();
 
@@ -145,6 +146,33 @@ async function main() {
         baseUrl: p.baseUrl,
       },
       create: { ...p, kind: "builtin", apiKeyEnc: "", enabled: true },
+    });
+  }
+
+  // 管理员种子账号。
+  // 已存在时只补角色，不覆盖密码 —— 否则每次 seed 都会把线上改过的密码冲回去。
+  const adminUsername = (process.env.ADMIN_USERNAME || "admin").trim();
+  const existingAdmin = await prisma.user.findUnique({
+    where: { username: adminUsername },
+  });
+  if (!existingAdmin) {
+    const adminPassword = process.env.ADMIN_PASSWORD || "admin123456";
+    await prisma.user.create({
+      data: {
+        username: adminUsername,
+        passwordHash: hashPassword(adminPassword),
+        displayName: "管理员",
+        role: "admin",
+        enabled: true,
+      },
+    });
+    console.log(
+      `seeded admin user: ${adminUsername} (默认密码 ${adminPassword}，请登录后立即修改)`,
+    );
+  } else if (existingAdmin.role !== "admin") {
+    await prisma.user.update({
+      where: { id: existingAdmin.id },
+      data: { role: "admin" },
     });
   }
 

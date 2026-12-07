@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { composeNote } from '@/lib/noteGen';
+import { requireUser } from '@/lib/auth';
 
 /**
  * 给同一条记录「换一版文案」。
@@ -9,6 +10,9 @@ import { composeNote } from '@/lib/noteGen';
  * 然后覆盖标题/正文/标签，并记录修订历史。
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   await req.json().catch(() => ({}));
   const note = await prisma.note.findUnique({ where: { id }, include: { job: true } });

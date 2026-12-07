@@ -1,9 +1,13 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
+import { requireUser } from '@/lib/auth';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const note = await prisma.note.findUnique({ where: { id } });
   if (!note) return fail('笔记不存在或已被删除', 404);
@@ -11,6 +15,9 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 export async function PATCH(req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const body = await req.json().catch(() => ({}));
   const current = await prisma.note.findUnique({ where: { id } });

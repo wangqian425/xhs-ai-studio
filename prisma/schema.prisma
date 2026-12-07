@@ -7,6 +7,23 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/// 账号：能登录工作台的人
+model User {
+  id       String @id @default(cuid())
+  /// 登录名，全站唯一
+  username String @unique
+  /// scrypt 哈希，形如 scrypt$<salt-hex>$<hash-hex>
+  passwordHash String @default("")
+  /// admin = 管理员（可管理账号、看/改供应商）；user = 普通账号
+  role     String   @default("user")
+  /// 昵称，只用于展示
+  displayName String @default("")
+  /// 停用后即使 Cookie 还在也无法登录
+  enabled  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 /// 模板：提示词 + 负面词 + 该模板绑定的参考图（风格/背景参考）
 model Template {
   id             String   @id @default(cuid())

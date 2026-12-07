@@ -9,11 +9,21 @@
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
 
 /**
+ * 站点现在需要登录，脚本先登录拿 Cookie，后面所有请求都带上。
+ * 管理员账号从环境变量取，默认用 seed 出来的 admin/admin123456。
+ */
+const ADMIN_USER = process.env.ADMIN_USERNAME ?? 'admin';
+const ADMIN_PASS = process.env.ADMIN_PASSWORD ?? 'admin123456';
+let COOKIE = '';
+
+/**
  * 所有接口统一返回信封 { code, msg, data }。
  * 这里把 data 拆出来，失败时把 msg 一并带出来，方便排查。
  */
 async function j(path, init) {
-  const res = await fetch(BASE + path, init);
+  const headers = { ...(init?.headers ?? {}) };
+  if (COOKIE) headers.Cookie = COOKIE;
+  const res = await fetch(BASE + path, { ...init, headers });
   const text = await res.text();
   let body;
   try {
@@ -26,6 +36,19 @@ async function j(path, init) {
       ? body
       : { code: res.ok ? 0 : res.status, msg: '', data: body };
   return { status: res.status, code: env.code, msg: env.msg, data: env.data };
+}
+
+/** 登录并保存会话 Cookie */
+async function login() {
+  const res = await fetch(BASE + '/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: ADMIN_USER, password: ADMIN_PASS }),
+  });
+  if (!res.ok) throw new Error(`登录失败（HTTP ${res.status}）：${ADMIN_USER}`);
+  const setCookie = res.headers.getSetCookie?.() ?? [];
+  COOKIE = setCookie.map((c) => c.split(';')[0]).join('; ');
+  if (!COOKIE) throw new Error('登录成功但没有拿到会话 Cookie');
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -101,6 +124,9 @@ const main = async () => {
 
   const { PrismaClient } = await import('@prisma/client');
   const prisma = new PrismaClient();
+
+  await login();
+  console.log(`  已登录：${ADMIN_USER}`);
 
   // ---------- 准备模板：1 背景 ----------
   console.log('\n[1] 建模板并上传背景图');

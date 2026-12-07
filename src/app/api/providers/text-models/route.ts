@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { decryptSecret } from '@/lib/crypto';
 import { listChatModels } from '@/lib/textModel';
+import { requireAdmin } from '@/lib/auth';
 
 type ModelMeta = {
   id?: string;
@@ -29,6 +30,9 @@ const NON_CHAT = [
  * 用于「添加供应商」时还没指定供应商的场景。
  */
 export async function GET() {
+  const admin = await requireAdmin();
+  if (!admin) return fail('没有权限访问该资源', 403);
+
   const rows = await prisma.provider.findMany({
     where: { enabled: true },
     orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],

@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { rewriteCopy } from '@/lib/text';
+import { requireUser } from '@/lib/auth';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,6 +16,9 @@ const ACTIONS: Record<string, string> = {
 };
 
 export async function POST(req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const body = await req.json().catch(() => ({}));
   const action = String(body.action ?? 'body');

@@ -3,10 +3,14 @@ import { ok, fail } from '@/lib/api';
 import { setDefaultTemplate } from '@/lib/defaults';
 import { collectAssetFiles, removeUnreferencedFiles } from '@/lib/assetFiles';
 import { bindTemplateRefs, parseRefBinding } from '@/lib/templateRefs';
+import { requireUser } from '@/lib/auth';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const tpl = await prisma.template.findUnique({
     where: { id },
@@ -17,6 +21,9 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 export async function PATCH(req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const body = await req.json().catch(() => ({}));
   const current = await prisma.template.findUnique({ where: { id } });
@@ -69,6 +76,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
  * 历史生成记录会保留，模板名以快照形式留在记录里。
  */
 export async function DELETE(_req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const tpl = await prisma.template.findUnique({
     where: { id },

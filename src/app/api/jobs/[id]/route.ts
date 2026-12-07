@@ -1,10 +1,14 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { collectAssetFiles, removeUnreferencedFiles } from '@/lib/assetFiles';
+import { requireUser } from '@/lib/auth';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function GET(_req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const job = await prisma.job.findUnique({
     where: { id },
@@ -20,6 +24,9 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 export async function DELETE(_req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const current = await prisma.job.findUnique({
     where: { id },

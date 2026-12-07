@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { apiKeyOf, type ProviderRow } from '@/lib/providers/registry';
 import { requestJson, buildErrorText } from '@/lib/http';
+import { requireAdmin } from '@/lib/auth';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -10,6 +11,9 @@ type Ctx = { params: Promise<{ id: string }> };
  * 探测失败不算「请求失败」，所以统一用 ok() 返回，由前端决定用 warning 提示。
  */
 export async function POST(_req: Request, ctx: Ctx) {
+  const admin = await requireAdmin();
+  if (!admin) return fail('没有权限访问该资源', 403);
+
   const { id } = await ctx.params;
   const row = (await prisma.provider.findUnique({
     where: { id },

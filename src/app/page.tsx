@@ -177,6 +177,39 @@ export default function WorkbenchPage() {
     [activeTemplate],
   );
 
+  /**
+   * 生成张数跟着产品图数量走。
+   *
+   * 产品图是「逐张轮换套用」的：第 1 张成片用第 1 张产品图，第 2 张用第 2 张。
+   * 所以用户传了 n 张产品图，生成张数就自动等于 n —— 传 2 张只出 1 张的话，
+   * 第二张产品图就没有对应的成片，等于白传。
+   *
+   * 因此下限也锁成 n：不允许生成少于产品图数量的成片。
+   * 上限是 12 —— 与产品图上传上限一致；产品图超过上限时会被截断，
+   * 多出来的产品图会被轮换复用（每张至少出现一次）。
+   */
+  const productCount = products.length;
+  // 下限 = 产品图数量（每张产品图都要有对应的成片）；
+  // 上限固定 12，与产品图上传上限、服务端一致
+  const countMin = Math.min(12, Math.max(1, productCount));
+  const countMax = 12;
+
+  // 用户手动改过张数之后就听用户的，不再自动覆盖（避免每次上传都把用户的选择冲掉）。
+  const userTouchedCount = useRef(false);
+  const lastProductCount = useRef(0);
+  useEffect(() => {
+    const prev = lastProductCount.current;
+    lastProductCount.current = productCount;
+    if (prev === productCount) return;
+    if (userTouchedCount.current) {
+      // 用户手动改过 → 只保证不低于产品图数量，不强行改回
+      const cur = Number(form.getFieldValue('count')) || countMin;
+      if (cur < countMin) form.setFieldsValue({ count: countMin });
+      return;
+    }
+    form.setFieldsValue({ count: countMin });
+  }, [productCount, countMin, form]);
+
   async function submit(values: {
     providerId: string;
     templateId?: string;
@@ -272,6 +305,10 @@ export default function WorkbenchPage() {
               form={form}
               layout="vertical"
               onFinish={submit}
+              onValuesChange={(changed) => {
+                // 用户手动改过张数之后，就不再被产品图数量自动覆盖
+                if ('count' in changed) userTouchedCount.current = true;
+              }}
               initialValues={{ count: 1 }}
             >
               <Form.Item
@@ -296,8 +333,16 @@ export default function WorkbenchPage() {
               <Form.Item name="name" label="任务名称">
                 <Input placeholder="例如：秋冬新款 · 3 张背景" />
               </Form.Item>
-              <Form.Item name="count" label="生成张数">
-                <InputNumber min={1} max={9} />
+              <Form.Item
+                name="count"
+                label="生成张数"
+                extra={
+                  productCount > 0
+                    ? `已上传 ${productCount} 张产品图，生成张数自动为 ${countMin} 张（不能少于产品图数量，每张产品图都会出成片）。`
+                    : '上传产品图后，生成张数会自动等于产品图数量。'
+                }
+              >
+                <InputNumber min={countMin} max={countMax} style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item name="extraPrompt" label="补充提示词">
                 <Input.TextArea

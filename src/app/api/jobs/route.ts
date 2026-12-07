@@ -2,8 +2,12 @@ import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { enqueueJob } from '@/lib/queue';
 import { mergeNegative, mergePrompt } from '@/lib/template';
+import { currentUser } from '@/lib/auth';
 
 export async function GET() {
+  const user = await currentUser();
+  if (!user) return fail('请先登录', 401);
+
   const jobs = await prisma.job.findMany({
     orderBy: { createdAt: 'desc' },
     take: 50,
@@ -18,6 +22,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const user = await currentUser();
+  if (!user) return fail('请先登录', 401);
+
   const body = await req.json().catch(() => ({}));
   const providerId = body.providerId ? String(body.providerId) : '';
   if (!providerId) return fail('请选择生图供应商', 400);
@@ -45,9 +52,14 @@ export async function POST(req: Request) {
     return fail('提示词为空：请选择模板或填写提示词', 400);
   }
 
-  const count = Math.max(1, Math.min(9, Number(body.count ?? 1)));
   // 生成时上传的是「产品图」，与模板自带的背景图分开存放
   const assetIds: string[] = Array.isArray(body.assetIds) ? body.assetIds.map(String) : [];
+
+  // 生成张数不能少于产品图数量：产品图是逐张轮换套用的，
+  // 成片比产品图少就意味着有几张产品图没有对应的成片，等于白传。
+  // 上限 12 —— 与工作台产品图上传上限一致（一张产品图对应一张成片）。
+  const requested = Math.max(1, Math.min(12, Number(body.count ?? 1)));
+  const count = Math.min(12, Math.max(requested, assetIds.length));
 
   const job = await prisma.job.create({
     data: {

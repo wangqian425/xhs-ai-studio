@@ -11,6 +11,10 @@ export const metadata: Metadata = {
   description: '品牌预设模板 + 款图 → 对镜自拍成片 + 小红书笔记文案',
 };
 
+// 根布局里读了 cookies()（AppShell 取登录态），
+// 必须动态渲染，否则构建期静态预渲染会因拿不到请求上下文而报错。
+export const dynamic = 'force-dynamic';
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-CN">

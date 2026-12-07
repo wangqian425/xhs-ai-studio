@@ -1,13 +1,38 @@
-import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { encryptSecret, maskSecret } from '@/lib/crypto';
 import { apiKeyOf, type ProviderRow } from '@/lib/providers/registry';
+import { currentUser, requireAdmin } from '@/lib/auth';
 
+export const runtime = 'nodejs';
+
+/**
+ * 供应商列表。
+ *
+ * 管理员看到全部字段（含地址、协议、Key 掩码等管理信息）；
+ * 普通账号只拿到工作台下拉框需要的最小字段 —— 不泄漏供应商配置。
+ */
 export async function GET() {
+  const user = await currentUser();
+  if (!user) return fail('请先登录', 401);
+
   const rows = await prisma.provider.findMany({
     orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }],
   });
+
+  if (!user.isAdmin) {
+    return ok(
+      rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        enabled: r.enabled,
+        isDefault: r.isDefault,
+        hasKey: Boolean(apiKeyOf(r as unknown as ProviderRow)),
+      })),
+      `已加载 ${rows.length} 个供应商`,
+    );
+  }
+
   return ok(
     rows.map((r) => ({
       id: r.id,
@@ -29,7 +54,11 @@ export async function GET() {
   );
 }
 
+/** 新建供应商（仅管理员） */
 export async function POST(req: Request) {
+  const admin = await requireAdmin();
+  if (!admin) return fail('没有权限访问该资源', 403);
+
   const body = await req.json().catch(() => ({}));
   if (!body?.name || !body?.protocol) {
     return fail('请填写供应商名称并选择协议', 400);

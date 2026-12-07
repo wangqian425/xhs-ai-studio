@@ -2,8 +2,12 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { bindTemplateRefs, parseRefBinding } from '@/lib/templateRefs';
+import { requireUser } from '@/lib/auth';
 
 export async function GET() {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const rows = await prisma.template.findMany({
     orderBy: [{ isDefault: 'desc' }, { isSystem: 'desc' }, { createdAt: 'asc' }],
     include: { refAssets: { orderBy: { createdAt: 'asc' } } },
@@ -12,6 +16,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const body = await req.json().catch(() => ({}));
   if (!body?.name || !String(body.name).trim()) {
     return fail('请填写模板名称', 400);

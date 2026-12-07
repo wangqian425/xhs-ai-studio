@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { decryptSecret } from '@/lib/crypto';
 import { listChatModels } from '@/lib/textModel';
+import { requireAdmin } from '@/lib/auth';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -33,6 +34,9 @@ const NON_CHAT = [
  * 只读操作，不会产生费用。
  */
 export async function GET(_req: Request, ctx: Ctx) {
+  const admin = await requireAdmin();
+  if (!admin) return fail('没有权限访问该资源', 403);
+
   const { id } = await ctx.params;
 
   const row = await prisma.provider.findUnique({

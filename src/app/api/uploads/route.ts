@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { saveImage } from '@/lib/storage';
+import { requireUser } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
@@ -15,6 +16,9 @@ export const runtime = 'nodejs';
  * 缺省按 bg 处理（存量参考图全部归为背景图）。
  */
 export async function POST(req: Request) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const form = await req.formData();
   const files = form.getAll('file').filter((f): f is File => f instanceof File);
   if (files.length === 0) return fail('没有收到文件，请重新选择图片', 400);

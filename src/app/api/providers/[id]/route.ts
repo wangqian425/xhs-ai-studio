@@ -2,10 +2,14 @@ import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { encryptSecret } from '@/lib/crypto';
 import { setDefaultProvider, ensureUsableDefaultProvider } from '@/lib/defaults';
+import { requireAdmin } from '@/lib/auth';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function PATCH(req: Request, ctx: Ctx) {
+  const admin = await requireAdmin();
+  if (!admin) return fail('没有权限访问该资源', 403);
+
   const { id } = await ctx.params;
   const body = await req.json().catch(() => ({}));
   const current = await prisma.provider.findUnique({ where: { id } });
@@ -43,6 +47,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
 }
 
 export async function DELETE(_req: Request, ctx: Ctx) {
+  const admin = await requireAdmin();
+  if (!admin) return fail('没有权限访问该资源', 403);
+
   const { id } = await ctx.params;
   const current = await prisma.provider.findUnique({ where: { id } });
   if (!current) return fail('供应商不存在或已被删除', 404);

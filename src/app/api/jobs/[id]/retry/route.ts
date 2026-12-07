@@ -1,11 +1,15 @@
 import { prisma } from '@/lib/db';
 import { ok, fail } from '@/lib/api';
 import { enqueueJob } from '@/lib/queue';
+import { requireUser } from '@/lib/auth';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /** 用同样的提示词与参考图再生成一次 */
 export async function POST(_req: Request, ctx: Ctx) {
+  const user = await requireUser();
+  if (!user) return fail('请先登录', 401);
+
   const { id } = await ctx.params;
   const source = await prisma.job.findUnique({ where: { id }, include: { assets: true } });
   if (!source) return fail('记录不存在或已被删除', 404);

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { ok, fail } from "@/lib/api";
 import { apiKeyOf, type ProviderRow } from "@/lib/providers/registry";
 import { requestJson } from "@/lib/http";
+import { requireAdmin } from "@/lib/auth";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -12,6 +13,9 @@ type ModelList = {
 
 /** 列出该供应商账号下可用的模型，供配置模型名时参考 */
 export async function GET(_req: Request, ctx: Ctx) {
+  const admin = await requireAdmin();
+  if (!admin) return fail("没有权限访问该资源", 403);
+
   const { id } = await ctx.params;
   const row = (await prisma.provider.findUnique({
     where: { id },
